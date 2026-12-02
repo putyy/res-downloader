@@ -1,0 +1,26 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "res-downloader",
+  "description": "Agent skills marketplace for res-downloader — network resource sniffing and download via a local proxy.",
+  "owner": {
+    "name": "putyy",
+    "url": "https://github.com/putyy"
+  },
+  "plugins": [
+    {
+      "name": "res-downloader",
+      "description": "Install, capture, download, and troubleshoot res-downloader (WeChat Channels, Douyin, Kuaishou, Xiaohongshu, livestreams, m3u8, music).",
+      "source": "./",
+      "category": "developer-tools",
+      "keywords": [
+        "res-downloader",
+        "proxy",
+        "download",
+        "wechat",
+        "douyin",
+        "m3u8",
+        "agent-skills"
+      ]
+    }
+  ]
+}

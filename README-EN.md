@@ -97,6 +97,26 @@ Its working principle is similar to tools like Fiddler, Charles, or browser DevT
 
 ---
 
+## Agent skills
+
+This repository ships an agent-agnostic skills marketplace at
+[`.agents/plugins/marketplace.json`](.agents/plugins/marketplace.json). The
+bundled skills cover installing the app, proxy capture, common platforms, and
+certificate/proxy troubleshooting. Any agent that reads that marketplace can
+install the `res-downloader` plugin; Codex and Claude Code manifests live under
+`.codex-plugin/` and `.claude-plugin/`.
+
+```sh
+# Agents that support .agents/plugins: add this repo as a marketplace, then install
+# Example (Claude Code):
+claude plugin marketplace add putyy/res-downloader
+claude plugin install res-downloader@res-downloader
+
+# Example (Codex):
+codex plugin marketplace add putyy/res-downloader
+codex plugin add res-downloader@res-downloader
+```
+
 ## ⚠️ Disclaimer
 
 > This software is for educational and research purposes only.  
