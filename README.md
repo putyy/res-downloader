@@ -107,6 +107,21 @@
 
 ---
 
+## Agent skills
+
+本仓库提供 agent-agnostic 的 skills 插件入口（[`.agents/plugins/marketplace.json`](.agents/plugins/marketplace.json)），覆盖安装、代理抓取、常见平台资源下载与证书/代理排障。兼容该市场格式的客户端可安装 `res-downloader` 插件；Codex / Claude Code 清单分别在 `.codex-plugin/` 与 `.claude-plugin/`。
+
+```sh
+# 任意兼容 .agents/plugins 的客户端：添加本仓库市场后安装 res-downloader
+# 示例（Claude Code）：
+claude plugin marketplace add putyy/res-downloader
+claude plugin install res-downloader@res-downloader
+
+# 示例（Codex）：
+codex plugin marketplace add putyy/res-downloader
+codex plugin add res-downloader@res-downloader
+```
+
 ## ⚠️ 免责声明
 
 > 本软件仅供学习与研究用途，禁止用于任何商业或违法用途。  

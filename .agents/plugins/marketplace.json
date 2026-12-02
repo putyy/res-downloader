@@ -1,0 +1,21 @@
+{
+  "name": "res-downloader",
+  "interface": {
+    "displayName": "res-downloader"
+  },
+  "plugins": [
+    {
+      "name": "res-downloader",
+      "description": "Agent skills for installing and using res-downloader: local proxy capture, supported platforms, certificates, and troubleshooting.",
+      "source": {
+        "source": "local",
+        "path": "./"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    }
+  ]
+}

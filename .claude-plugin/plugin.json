@@ -1,0 +1,25 @@
+{
+  "name": "res-downloader",
+  "version": "3.1.3",
+  "description": "Agent skills for res-downloader: install the app and MITM certificate, start the local proxy, capture media from supported platforms, and troubleshoot proxy/certificate issues.",
+  "author": {
+    "name": "putyy",
+    "url": "https://github.com/putyy"
+  },
+  "homepage": "https://github.com/putyy/res-downloader",
+  "repository": "https://github.com/putyy/res-downloader",
+  "license": "Apache-2.0",
+  "keywords": [
+    "res-downloader",
+    "proxy",
+    "mitm",
+    "download",
+    "wechat-channels",
+    "douyin",
+    "kuaishou",
+    "xiaohongshu",
+    "m3u8",
+    "livestream",
+    "agent-skills"
+  ]
+}
