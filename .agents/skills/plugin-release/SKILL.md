@@ -25,17 +25,16 @@ Keep the source commit, Manifest version, ZIP, tag, and GitHub Release consisten
 
 1. Determine each intended branch, commit, version, and tag. Reuse an unpublished version unless a bump is requested or required. Follow the workflow's accepted format; the shared workflow accepts stable `vMAJOR.MINOR.PATCH` tags matching `plugin.json.version`.
 2. Verify the remote repository identity, tag availability, and that the release commit is reachable from the expected remote branch. For store discovery, check that the repository is public, unarchived, not a fork, and has `res-downloader-ext`; report unmet conditions without silently changing repository settings.
-3. Check publisher metadata and reserved IDs, package inputs, and scope of changes since the previous release. Preserve user-specified IDs; do not infer official status merely from a naming convention.
+3. Review publisher metadata, reserved IDs, and changes since the previous release. Preserve user-specified IDs and verify official status against publisher metadata. Check the actual package inputs against the packer in `internal/plugin/tools.go`. It currently excludes `README.md` and `.github/` but includes `README-EN.md`. If the plugin provides `logo.png`, check the documented image limits and confirm that the same file is present at the root of both the release commit and ZIP.
 4. Respect the session's verification limits. Under static-only rules, use lint, compilation, workflow lint, and ZIP checks. Fixture replay and tests execute code; do not run them unless explicitly permitted. Report skipped execution without treating it as failed static validation.
-5. Use the host's Go tooling from its root:
+5. From the host root, run `pack` only for a missing or stale ZIP, then verify the final package:
 
    ```bash
-   go run ./cmd/pluginctl lint <plugin-directory>
    go run ./cmd/pluginctl pack <plugin-directory>
    go run ./cmd/pluginctl verify-release <plugin-directory> <tag>
    ```
 
-   Repack only when package inputs changed or the ZIP is stale. `verify-release` includes static plugin validation and compares the existing ZIP with a temporary package from the same packer. It does not execute plugin hooks. Do not regenerate the ZIP after committing/tagging; finalize all release inputs first.
+   `verify-release` validates the plugin and tag and compares ZIP entries and contents with a fresh package without executing plugin hooks. Reuse a successful check for the same source inputs, ZIP, tag, and tooling. Refresh remote and tag state before publication. Finalize the ZIP before committing or tagging.
 6. Before tagging, require the plugin worktree to be clean and the final ZIP and runtime files committed. Show a concise release table with version, commit, tag, remote, relevant changes, and validation results. Reuse the user's confirmation of that exact release scope.
 
 ## Shared workflow configuration
@@ -44,7 +43,7 @@ Keep the source commit, Manifest version, ZIP, tag, and GitHub Release consisten
 - Keep the scaffold template and existing callers consistent with the reusable workflow's inputs and permissions. Use the built-in `GITHUB_TOKEN`; do not add personal credentials to files.
 - Use the intended long-lived host branch or a deliberately pinned revision. Account for an upcoming merge into the default branch instead of permanently binding callers to a temporary development branch. Keep the shared-tools checkout reference aligned with the caller's workflow reference.
 - Check that shared workflow/tools are deployed before callers are used. Explain any required deployment order in the handoff, not as temporary migration instructions in public plugin documentation.
-- Keep `.github/` excluded through the Go packer's rules. Check package contents rather than assuming a workflow-only or documentation-only change requires repacking.
+- Keep `.github/` excluded through the Go packer's rules.
 - Validate workflow syntax and Go builds statically when required. Do not trigger a remote workflow just to test configuration without authorization. Use `docs-sync` for concise bilingual release instructions.
 
 ## Tag and publication
@@ -65,4 +64,4 @@ This annotation is not a Git commit message. Commit messages still follow `CONTR
 
 ## Handoff
 
-Report release links, versions, commits/tags, checks, and any remaining work concisely. Distinguish local configuration from deployed automation and tag push from completed publication. List only relevant user-run checks for unverified behavior; do not repeat acceptance already supplied or copy a generic verification checklist into public documentation.
+For a batch, update the preflight table with each plugin's publication status, Release link when available, and remaining work. Include skipped and failed repositories. For one plugin, report the same facts briefly. Distinguish local configuration from deployed automation and tag push from completed publication. List only outstanding user-run checks for affected behavior.

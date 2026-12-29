@@ -10,13 +10,14 @@ Keep public documentation aligned with the current implementation without copyin
 ## Establish the documentation impact
 
 - Inspect the actual code or configuration change before editing documentation. Do not describe planned or assumed behavior as shipped behavior.
-- Update public documentation only when users need different instructions or existing statements become inaccurate. An internal fix that restores documented behavior does not by itself require a new paragraph.
+- Update public documentation when readers need new guidance or existing instructions become inaccurate. Styling, layout, minor label changes (including table headers), and fixes that restore documented behavior usually need no update.
 - Read the affected documentation completely and follow the existing terminology, audience, and language.
+- Pair pages by relative path under `docs/zh/` and `docs/en/`. Keep titles, `description`, body text, and relevant links aligned in both languages. Use natural wording and check each locale's link targets and heading anchors.
 - Check `README.md` and its linked English counterpart `README-EN.md` when either is affected. If a linked counterpart is missing, report or restore the broken contract rather than silently ignoring it.
 - Check `docs/.vitepress/config.mts` and the navigation in `docs/.vitepress/locales/` whenever pages are added, removed, renamed, or moved.
 - Check `CONTRIBUTING.md` and `docs/zh/development/contributing.md` only when contributor workflow changes.
 
-Use the implementation change to route documentation review. This is an impact map, not a requirement to edit every listed file:
+Start with the relevant pages below and their translations.
 
 | Change area | Check first |
 | --- | --- |
@@ -26,7 +27,7 @@ Use the implementation change to route documentation review. This is an impact m
 | Installation, first-run behavior, supported platforms, or headline capability | `README.md`, `README-EN.md`, and the relevant user guide |
 | Plugin protocol, permissions, SDK, CLI, packaging, or publication | the plugin and SDK documentation listed below |
 
-When one change affects both normal usage and failure recovery, review both guides and edit only the affected instructions. Keep one canonical explanation and cross-link only when it helps the reader.
+When a change affects both normal usage and failure recovery, review both guides and edit only the affected instructions.
 
 ## Plugin and SDK consistency
 
@@ -45,8 +46,8 @@ Do not update the SDK files speculatively. If code and SDK disagree, identify wh
 
 ## Editing rules
 
-- Preserve meaning across Chinese and English README variants; use natural language rather than sentence-by-sentence literal translation.
-- Keep settings pages focused on the operation, its effect, and essential limits. Include implementation details such as fingerprints, permissions, and database paths only when needed for a user action; do not automatically relocate removed details into developer documentation.
+- Explain what a feature does, when to use it, prerequisites, consequences, and important limits. Describe clicks, hover gestures, button positions, or badges only when readers need them to complete a task.
+- Include implementation details such as fingerprints and database paths only when needed for a user action. Avoid moving removed details into developer documentation by default.
 - Keep troubleshooting entries focused on an applicable symptom and the shortest supported recovery steps. Remove obsolete workarounds after a fix; do not turn debugging history or automatically handled steps into permanent user instructions.
 - Reuse one canonical explanation and link to it when duplication would drift.
 - Update commands, paths, option names, UI labels, defaults, limitations, and screenshots only when supported by current repository state.

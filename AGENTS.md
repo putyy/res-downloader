@@ -2,9 +2,11 @@
 
 ## Communication and Execution
 
-- Reply in the language used by the user unless the user explicitly requests another language.
+- Reply in the language used by the user unless the user explicitly requests another language. Keep plans and handoffs brief for simple tasks.
+- Before changing code or documentation, present the proposed changes and obtain explicit user confirmation, unless the user explicitly asks to proceed without confirmation. Reuse approval for the agreed scope. If the scope expands, confirm only the additions.
+- Keep edits focused on the requested task. Preserve unrelated work and avoid incidental refactoring. Reuse existing components and shared logic where they fit.
+- Update documentation when instructions, requirements, or limitations change, or when existing guidance becomes inaccurate. Cosmetic changes alone rarely need documentation.
 - Perform static validation only. If a change requires runtime, browser, or manual verification, list the verification steps in the handoff and clearly state that the user must perform them.
-- Before changing code or documentation, present the proposed changes and obtain explicit user confirmation, unless the user explicitly asks to proceed without confirmation.
 - Read `docs/zh/development/architecture.md` when project architecture context is needed.
 - Read `docs/zh/development/plugins.md` for plugin-related work.
 
@@ -21,6 +23,7 @@
 - Frontend implementations must be polished and visually appealing.
 - Avoid stereotypical AI-style blue or purple gradients.
 - Prefer Naive UI and Tailwind CSS for page layout and styling.
+- Account for light, dark, and custom themes. Use the existing theme tokens and allow room for both Chinese and English labels.
 
 ## Prohibited Content
 

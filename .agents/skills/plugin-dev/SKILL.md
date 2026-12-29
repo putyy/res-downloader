@@ -9,15 +9,14 @@ Turn a target media page into a minimal-permission res-downloader plugin with re
 
 ## Inputs and scope
 
-- For site-behavior changes, require at least one representative target URL. Ask for one only when none is provided. For README-only edits, follow `docs-sync` without repeating browser observation, plugin validation, or packaging unless the change affects those artifacts.
+- For site-behavior changes, require at least one representative target URL. Ask for one only when none is provided.
 - Preserve user-specified plugin IDs, directories, capabilities, versions, and acceptance criteria. Do not increment the version for each debugging iteration of an unpublished change.
 - For an explicitly requested ID migration, update Manifest IDs, private trait prefixes, source/status lookups, test loaders, fixtures, and documentation references as applicable. Check publisher metadata for reserved IDs; do not leave tests using a community loader for an official plugin. An ID change does not migrate installed settings or historical resource ownership automatically.
-- Local version changes and repackaging stay in this workflow; they do not imply release, Git, or host build-configuration changes. For version-only changes, reuse applicable validation evidence, lint the Manifest, repack, and verify the ZIP against the final source.
 - For a new plugin without a requested directory, derive a stable site slug and use `plugins/resd-plugin-<site>`.
-- Inspect the worktree before editing. Preserve unrelated changes and update an existing target plugin in place instead of overwriting it.
+- Inspect the worktree before editing. Update existing plugins in place, reuse their helpers, and follow their layout and coding style. Preserve unrelated edits.
 - Keep site-specific implementation inside the target plugin directory. Only an explicit request to improve the host authoring CLI or scaffold permits related Go tooling, template, test, and documentation edits; it does not authorize plugin-protocol, application-UI, or host-capability changes.
 - If the plugin needs a capability the host does not provide, do not add or change that capability. Clearly report the exact missing host capability, the affected plugin behavior, and the proposed host enhancement as a separate follow-up requirement. Do not claim the plugin is complete when that capability is required for acceptance.
-- Do not commit, publish, or install the plugin unless the user explicitly requests that action.
+- Local edits and repackaging do not authorize version bumps, host configuration changes, Git writes, installation, or publication. Perform those actions only when requested. Use `plugin-release` for publication.
 
 ## Source of truth
 
@@ -28,6 +27,12 @@ Develop plugins in their source directories under `plugins/`; each cloned plugin
 Follow current documentation when it conflicts with this skill. Do not duplicate the plugin protocol. Prefer the existing Go authoring tool, `go run ./cmd/pluginctl ...`; `go run main.go plugin ...` shares its implementation. Extend Go tooling when explicitly requested rather than adding a second implementation in Python or shell.
 
 ## Workflow
+
+Use only the steps affected by the change. Reuse checks whose inputs and tooling are unchanged.
+
+- For README-only changes, follow `docs-sync` and check package inclusion in `internal/plugin/tools.go` before deciding whether to repack. The current packer excludes `README.md` but includes `README-EN.md`.
+- For a version change alone, validate the Manifest, repack, and verify the ZIP. For repackaging alone, preserve the version and use steps 10–11. Neither requires repeating site observations.
+- Artwork is optional. When supplied, check that `logo.png` beside the Manifest is a regular static PNG up to 32 KiB and 256 pixels per side. No Manifest field or placeholder is needed. The host ignores invalid artwork, so a successful pack alone cannot confirm the image is usable.
 
 1. Establish what value the plugin must add beyond generic resource capture, such as reliable metadata, multiple qualities, cross-request association, expiring URL refresh, media merging, or site-specific processing.
 2. When site behavior requires live evidence, observe normal playback and actual requests within the current user authorization. Distinguish website observation, bounded request diagnostics, and host acceptance; an observation label does not override a static-only restriction. Reuse explicit authorization for the same scope. For failed preview/download, noisy capture, or feed navigation, read [Browser media debugging](references/browser-media-debugging.md). For request failures, compare failing and working requests where possible; if evidence is unavailable, state the unresolved hypothesis instead of treating a guessed change as a confirmed fix.
@@ -62,14 +67,14 @@ Follow current documentation when it conflicts with this skill. Do not duplicate
    - Run other checks only when they are repository-local, documented, and allowed by the current execution limits.
    - Fix failures and repeat the affected checks.
    - Do not start the host application, install or reload the plugin, or perform live capture, preview, download, playback, or network integration as acceptance validation.
-9. Record browser observations, request diagnostics, offline checks, and user acceptance separately. Preserve the scope of user-confirmed results; a version-only repackage does not invalidate unchanged behavior. Hand off remaining acceptance checks as described below.
-10. After implementation and static validation are final, package the plugin as the last artifact-producing step:
+9. Record browser observations, request diagnostics, offline checks, and user acceptance separately.
+10. If package inputs changed, the ZIP is missing or stale, or repackaging was requested, package the plugin as the last artifact-producing step.
 
    ```bash
    go run ./cmd/pluginctl pack ./plugins/<plugin-directory>
    ```
 
-11. Verify that `plugins/<plugin-directory>/dist/plugin.zip` exists, is non-empty, and matches the final Manifest and package inputs. For stable versions, use `go run ./cmd/pluginctl verify-release ./plugins/<plugin-directory> v<version>`; this checks locally without publishing. The packer excludes `.github/`; inspect its actual rules for other files instead of assuming every README is excluded. If packaged inputs change, repeat the affected permitted checks and repack.
+11. Verify that `plugins/<plugin-directory>/dist/plugin.zip` is non-empty and matches the final inputs, including the root `logo.png` when present. For a stable version with a root `plugin.json`, use `go run ./cmd/pluginctl verify-release ./plugins/<plugin-directory> v<version>` to compare locally without publishing. For other formats, compare the ZIP entries and contents directly.
 
 ## Safety and stopping conditions
 

@@ -35,7 +35,7 @@ Trace the feature end to end and update only applicable layers:
 - focused protocol, validation, and runtime tests;
 - `docs/public/plugin-sdk/plugin-v1.schema.json`;
 - `docs/public/plugin-sdk/plugin-v1.d.ts`;
-- `docs/zh/development/plugins.md` and `docs/zh/development/plugin-sdk.md`;
+- matching sections of `development/plugins.md` and `development/plugin-sdk.md` under both `docs/zh/` and `docs/en/`, following `docs-sync`;
 - the smallest representative example or sanitized fixture under `examples/plugins/`.
 
 If a layer is not affected, do not modify it merely for symmetry. Never place real credentials, account data, private URLs, or captured user responses in tests or examples.
