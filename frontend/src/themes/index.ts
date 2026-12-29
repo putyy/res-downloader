@@ -224,7 +224,7 @@ const presets: Record<AppThemeName, BasePalette> = {
     sidebarText: "#171717",
     sidebarActive: "#d9dcde",
     sidebarAccent: "#000000",
-    background: "#fafafa",
+    background: "#ffffff",
     surface: "#f6f6f6",
     heading: "#242424",
     text: "#50545a",

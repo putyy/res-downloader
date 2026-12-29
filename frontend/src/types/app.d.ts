@@ -141,6 +141,8 @@ export namespace appType {
     unavailableReason?: string
   }
 
+  type DownloadTaskIndex = Pick<DownloadTaskRecord, "id" | "resourceId" | "state" | "createdAt" | "updatedAt" | "recording" | "resumable">
+
   interface DownloadTaskRecord {
     id: string
     resourceId: string
@@ -155,6 +157,7 @@ export namespace appType {
     }
     pluginId?: string
     pluginVersion?: string
+    itemCount?: number
     items?: {
       resource: {id: string; title?: string; primaryType?: string}
       state?: string
@@ -314,6 +317,7 @@ export namespace appType {
 
   interface PluginStatus {
     manifest: PluginManifest
+    logo?: string
     path?: string
     source: "builtin" | "official" | "community"
     loaded: boolean
@@ -345,6 +349,7 @@ export namespace appType {
   interface PluginStoreEntry {
     id?: string
     name: string
+    logo?: string
     description?: string
     repository: string
     stars?: number

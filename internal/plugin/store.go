@@ -68,6 +68,11 @@ func decodePluginStoreIndex(raw []byte) (shared.PluginStoreIndex, error) {
 	if err := ValidatePluginStoreIndex(index); err != nil {
 		return index, err
 	}
+	for i, entry := range index.Extensions {
+		if entry.Logo != "" && !validStoreLogo(entry.Logo) {
+			index.Extensions[i].Logo = ""
+		}
+	}
 	return index, nil
 }
 

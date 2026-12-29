@@ -5,13 +5,17 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"res-downloader/internal/httpapi"
 	shared "res-downloader/internal/model"
 	"res-downloader/internal/server"
 )
 
-const maxFrontendErrorRunes = 16 * 1024
+const (
+	maxFrontendErrorRunes   = 16 * 1024
+	startupProgressInterval = time.Second
+)
 
 type Bind struct {
 	runtime *Runtime
@@ -25,11 +29,26 @@ func (b *Bind) Config() *httpapi.ResponseData {
 	return httpapi.NewResponse(1, "ok", b.runtime.Config.Snapshot())
 }
 
-func (b *Bind) AppInfo() *httpapi.ResponseData {
-	ctx, cancel := context.WithTimeout(context.Background(), startupWaitTimeout)
+// Long-poll the same startup attempt. Release the call immediately when the
+// backend settles, or return only progress while services are still mutating.
+func (b *Bind) pendingStartup(interval time.Duration) *httpapi.ResponseData {
+	ctx, cancel := context.WithTimeout(context.Background(), interval)
 	defer cancel()
-	if err := b.runtime.awaitStartup(ctx); err != nil {
-		return httpapi.NewResponse(0, "Application services are still starting; retry the startup check", nil)
+	if b.runtime.awaitStartup(ctx) == nil {
+		return nil
+	}
+	b.runtime.startupMu.Lock()
+	stage := b.runtime.startupStage
+	b.runtime.startupMu.Unlock()
+	return httpapi.NewResponse(0, "Application services are starting", map[string]any{
+		"starting": true,
+		"stage":    stage,
+	})
+}
+
+func (b *Bind) AppInfo() *httpapi.ResponseData {
+	if pending := b.pendingStartup(startupProgressInterval); pending != nil {
+		return pending
 	}
 	return httpapi.NewResponse(1, "ok", b.runtime.App)
 }
@@ -37,10 +56,8 @@ func (b *Bind) AppInfo() *httpapi.ResponseData {
 func (b *Bind) APISession() *httpapi.ResponseData {
 	// Bind calls can arrive while backend startup is still running. Do not let the
 	// frontend probe a port that this instance failed to acquire.
-	ctx, cancel := context.WithTimeout(context.Background(), startupWaitTimeout)
-	defer cancel()
-	if err := b.runtime.awaitStartup(ctx); err != nil {
-		return httpapi.NewResponse(0, "Application services are still starting; retry the startup check", nil)
+	if pending := b.pendingStartup(startupProgressInterval); pending != nil {
+		return pending
 	}
 	if b.runtime.startupErr != nil {
 		return httpapi.NewResponse(0, b.runtime.startupErr.Error(), map[string]bool{

@@ -5,11 +5,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	shared "res-downloader/internal/model"
+	"res-downloader/internal/plugin"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -34,6 +37,7 @@ func TestMarkDuplicatePluginIDs(t *testing.T) {
 }
 
 func TestBuildIndexUsesTaggedManifestAndHeadCheckedJSDelivrArchive(t *testing.T) {
+	logo := extensionTestLogo(t)
 	var archiveGETs atomic.Int32
 	var server *httptest.Server
 	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
@@ -49,6 +53,11 @@ func TestBuildIndexUsesTaggedManifestAndHeadCheckedJSDelivrArchive(t *testing.T)
 				t.Errorf("manifest method = %s", request.Method)
 			}
 			_, _ = fmt.Fprint(w, extensionTestManifest)
+		case request.URL.Path == "/raw/putyy/repo/v1.0.0/logo.png":
+			if request.Method != http.MethodGet || request.Header.Get("Accept") != "image/png" || request.Header.Get("Authorization") != "" {
+				t.Errorf("unexpected logo request: %s, %v", request.Method, request.Header)
+			}
+			_, _ = w.Write(logo)
 		case request.URL.Path == "/gh/putyy/repo@v1.0.0/dist/plugin.zip":
 			if request.Method == http.MethodGet {
 				archiveGETs.Add(1)
@@ -75,6 +84,9 @@ func TestBuildIndexUsesTaggedManifestAndHeadCheckedJSDelivrArchive(t *testing.T)
 		t.Fatalf("unexpected index: %#v", index)
 	}
 	entry := index.Extensions[0]
+	if entry.Logo == "" || entry.Logo != plugin.EncodeLogo(logo) {
+		t.Fatal("expected the PNG from the release tag")
+	}
 	if entry.Source != shared.PluginSourceOfficial {
 		t.Fatalf("source = %q", entry.Source)
 	}
@@ -99,6 +111,68 @@ func TestBuildIndexUsesTaggedManifestAndHeadCheckedJSDelivrArchive(t *testing.T)
 	}
 	if archiveGETs.Load() != 0 {
 		t.Fatalf("downloaded %d archives while generating index", archiveGETs.Load())
+	}
+}
+
+func extensionTestLogo(t *testing.T) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 40, 40))); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func TestOptionalLogosRespectStoreOrderAndBudget(t *testing.T) {
+	logo := extensionTestLogo(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+		switch request.URL.Path {
+		case "/owner/first/v1/logo.png", "/owner/second/v1/logo.png":
+			_, _ = w.Write(logo)
+		case "/owner/missing/v1/logo.png":
+			http.NotFound(w, request)
+		case "/owner/invalid/v1/logo.png":
+			_, _ = w.Write([]byte("not a PNG"))
+		case "/owner/oversized/v1/logo.png":
+			_, _ = w.Write(append(logo, make([]byte, plugin.MaxLogoSize)...))
+		default:
+			t.Errorf("unexpected logo request: %s", request.URL.Path)
+		}
+	}))
+	defer server.Close()
+	github := &githubClient{client: server.Client(), rawURL: server.URL}
+	entries := []shared.PluginStoreEntry{{Status: shared.PluginStoreUnavailable}}
+	for _, name := range []string{"missing", "invalid", "oversized", "first", "second"} {
+		entries = append(entries, shared.PluginStoreEntry{
+			Repository: "owner/" + name, Status: shared.PluginStoreAvailable,
+			Release: &shared.PluginStoreRelease{Tag: "v1"},
+		})
+	}
+	before, err := json.Marshal(entries)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded := plugin.EncodeLogo(logo)
+	budget := len(`,"logo":""`) + len(encoded)
+	github.addLogos(context.Background(), entries, budget)
+	after, err := json.Marshal(entries)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(after)-len(before) != budget {
+		t.Fatalf("unexpected index size after adding logos: %s", after)
+	}
+	for _, entry := range entries[1:] {
+		want := ""
+		if entry.Repository == "owner/first" {
+			want = encoded
+		}
+		if entry.Logo != want {
+			t.Fatalf("unexpected logo for %s", entry.Repository)
+		}
+		if entry.Status != shared.PluginStoreAvailable || entry.StatusMessage != "" {
+			t.Fatalf("logo changed availability: %#v", entry)
+		}
 	}
 }
 

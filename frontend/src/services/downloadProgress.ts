@@ -5,7 +5,7 @@ const nonNegativeFinite = (value: number | undefined): number => (value != null 
 export const downloadTaskProgress = (task: appType.DownloadTaskRecord) => {
   const downloaded = nonNegativeFinite(task.downloaded)
   // HLS and recordings report -1 when the byte total is unknown.
-  const total = nonNegativeFinite(task.total) || task.items?.length || 0
+  const total = nonNegativeFinite(task.total) || task.itemCount || task.items?.length || 0
   const percentage = total > 0 ? Math.min(100, (downloaded / total) * 100) : 0
   return {downloaded, total, percentage}
 }

@@ -125,6 +125,8 @@ func (h *Server) HandleAPI(w http.ResponseWriter, r *http.Request) bool {
 		h.createDownload(w, r)
 	case "/api/download/tasks":
 		h.downloadTasks(w, r)
+	case "/api/download/tasks/index", "/api/download/tasks/details", "/api/download/tasks/resources":
+		h.queryDownloadTasks(w, r)
 	case "/api/download/retry":
 		h.retryDownload(w, r)
 	case "/api/download/pause":
@@ -182,6 +184,7 @@ func knownAPIPath(path string) bool {
 		"/api/resources/filter", "/api/resources/clear", "/api/resources/delete",
 		"/api/resources/update", "/api/resources/action", "/api/resources/import", "/api/resources/export",
 		"/api/download/create", "/api/download/tasks", "/api/download/retry",
+		"/api/download/tasks/index", "/api/download/tasks/details", "/api/download/tasks/resources",
 		"/api/download/pause", "/api/download/resume", "/api/download/cancel",
 		"/api/download/stop-recording", "/api/download/delete", "/api/download/batch",
 		"/api/download/clear", "/api/plugins", "/api/plugins/store", "/api/plugins/reload",

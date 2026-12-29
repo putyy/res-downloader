@@ -28,6 +28,31 @@ func TestAPISessionReportsStartupFailure(t *testing.T) {
 	}
 }
 
+func TestPendingStartupReportsOnlyProgressUntilCompletion(t *testing.T) {
+	r := &Runtime{App: &App{Version: "4.0.0"}, startupDone: make(chan struct{})}
+	b := NewBind(r)
+	for _, stage := range []string{"resources", "downloads", "downloads"} {
+		r.setStartupStage(stage)
+		pending := b.pendingStartup(0)
+		if pending == nil || pending.Code != 0 {
+			t.Fatalf("expected pending startup, got %+v", pending)
+		}
+		progress, ok := pending.Data.(map[string]any)
+		if !ok || progress["starting"] != true || progress["stage"] != stage || len(progress) != 2 {
+			t.Fatalf("unexpected startup progress: %+v", pending.Data)
+		}
+	}
+
+	r.startupErr = errors.New("start capture proxy: unavailable")
+	close(r.startupDone)
+	if info := b.AppInfo(); info.Code != 1 || info.Data != r.App {
+		t.Fatalf("missing final app information: %+v", info)
+	}
+	if session := b.APISession(); session.Code != 0 || session.Message != r.startupErr.Error() {
+		t.Fatalf("startup failure hidden after pending responses: %+v", session)
+	}
+}
+
 func TestAppInfoWaitsForCertificateInitialisation(t *testing.T) {
 	r := &Runtime{App: &App{Version: "4.0.0"}, startupDone: make(chan struct{})}
 	result := make(chan *httpapi.ResponseData, 1)

@@ -205,6 +205,11 @@ func copyRuntimePlugin(source, target, expectedID string) error {
 			return err
 		}
 	}
+	if logo := plugin.ReadLogo(source); len(logo) > 0 {
+		if err := os.WriteFile(filepath.Join(target, "logo.png"), logo, 0644); err != nil {
+			return err
+		}
+	}
 	_, err = plugin.ValidatePluginDirectory(target)
 	if err == nil {
 		fmt.Printf("prepared %s v%s\n", manifest.ID, manifest.Version)

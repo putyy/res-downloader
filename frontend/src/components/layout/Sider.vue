@@ -69,7 +69,7 @@
 </template>
 
 <script lang="ts" setup>
-import {MenuOption, NIcon} from "naive-ui"
+import {MenuOption, NBadge, NIcon} from "naive-ui"
 import {computed, h, onMounted, ref} from "vue"
 import {useRoute, useRouter} from "vue-router"
 import {CloudOutline, DownloadOutline, ExtensionPuzzleOutline, HelpCircleOutline, LanguageSharp, LogoGithub, SettingsOutline} from "@vicons/ionicons5"
@@ -80,6 +80,7 @@ import {Browser} from "@wailsio/runtime"
 import {useI18n} from "vue-i18n"
 import UpdateDialog from "@/components/UpdateDialog.vue"
 import {useUpdateStore} from "@/stores/update"
+import {usePluginStore} from "@/stores/plugins"
 
 const {t} = useI18n()
 const route = useRoute()
@@ -92,6 +93,7 @@ const store = useIndexStore()
 const is = ref(false)
 const showUpdate = ref(false)
 const updateUI = useUpdateStore()
+const plugins = usePluginStore()
 const triggerStyle = {right: "12px"}
 
 const envInfo = store.envInfo
@@ -112,6 +114,8 @@ onMounted(() => {
     collapsed.value = JSON.parse(collapsedCache).collapsed
   }
   is.value = true
+  // Silent at startup. The plugin page reports failures and allows a retry.
+  void Promise.allSettled([plugins.fetchInstalled(), plugins.fetchStore()])
 })
 
 const renderIcon = (icon: any) => {
@@ -132,7 +136,19 @@ const menuOptions = ref([
   {
     label: computed(() => t("menu.plugin")),
     key: "plugins",
-    icon: renderIcon(ExtensionPuzzleOutline),
+    icon: () =>
+      h(
+        NBadge,
+        {
+          value: plugins.storeUpdateCount,
+          show: plugins.storeUpdateCount > 0,
+          max: 99,
+          type: "warning",
+          offset: [-2, 2],
+          class: "[&_.n-badge-sup]:!h-4 [&_.n-badge-sup]:!px-1 [&_.n-badge-sup]:!text-[10px]",
+        },
+        {default: renderIcon(ExtensionPuzzleOutline)},
+      ),
   },
   {
     label: computed(() => t("menu.setting")),

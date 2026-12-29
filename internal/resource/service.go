@@ -25,6 +25,9 @@ type Resource struct {
 	catalog     map[string]shared.ResourceCandidate
 	dedupeIndex map[string]string
 	groupIndex  map[string]string
+	priorGroups map[string][]string // Other IDs imported with the same plugin and group.
+	children    map[parentRef]map[string]struct{}
+	childCount  int // Only children whose parent is present in the catalog.
 	outputMux   sync.Mutex
 	outputs     map[string]struct{}
 	catalogMux  sync.RWMutex

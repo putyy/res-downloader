@@ -38,7 +38,7 @@ interface ResourceColumnOptions {
 
 export const useResourceTableColumns = (options: ResourceColumnOptions) => {
   const columns = computed<any[]>(() => [
-    {type: "selection"},
+    {type: "selection", fixed: "left", width: 40, maxWidth: 40},
     {
       title: () => {
         if (options.checkedRowKeys.value.length > 0) {
@@ -49,7 +49,9 @@ export const useResourceTableColumns = (options: ResourceColumnOptions) => {
       key: "domain",
       className: "resource-tree-column",
       tree: true,
-      width: 160,
+      width: 140,
+      minWidth: 130,
+      maxWidth: 200,
       ellipsis: true,
       // Cell padding owns indentation; the table's native indent is zero.
       cellProps: (row: appType.ResourceView) => ({
@@ -66,6 +68,8 @@ export const useResourceTableColumns = (options: ResourceColumnOptions) => {
       title: options.t("index.type"),
       key: "primaryType",
       width: 80,
+      maxWidth: 80,
+      align: "center",
       filterOptions: Array.from(options.classify.value).slice(1),
       filterMultiple: true,
       // Keep the filter menu; the page applies collection-aware matching once.
@@ -88,6 +92,9 @@ export const useResourceTableColumns = (options: ResourceColumnOptions) => {
       title: options.t("index.preview"),
       key: "preview",
       width: 80,
+      maxWidth: 80,
+      align: "center",
+      cellProps: () => ({style: {paddingInline: "4px"}}),
       render: (row: appType.ResourceView) => {
         const canPreview = options.hasCapability(row, "preview") && !!row.preview?.renderer
         if (canPreview && row.preview?.renderer === "image") {
@@ -127,6 +134,8 @@ export const useResourceTableColumns = (options: ResourceColumnOptions) => {
       title: options.t("index.status"),
       key: "download.state",
       width: 100,
+      maxWidth: 120,
+      align: "center",
       render: (row: appType.ResourceView, index: number) => {
         const download = options.downloadState(row)
         const command = options.executions.value[row.id]
@@ -158,7 +167,7 @@ export const useResourceTableColumns = (options: ResourceColumnOptions) => {
     {
       title: () => searchTitle(options.t("index.description"), options.descriptionSearch, options.t("index.search_description")),
       key: "title",
-      width: 150,
+      minWidth: 150,
       render: (row: appType.ResourceView) =>
         h(ShowOrEdit, {
           value: row.title || "",
@@ -168,13 +177,17 @@ export const useResourceTableColumns = (options: ResourceColumnOptions) => {
     {
       title: options.t("index.resource_size"),
       key: "size",
-      width: 120,
+      width: 90,
+      maxWidth: 90,
+      align: "right",
+      cellProps: () => ({style: {paddingInline: "6px", fontVariantNumeric: "tabular-nums"}}),
       sorter: (left: appType.ResourceView, right: appType.ResourceView) => resourceSize(left) - resourceSize(right),
       render: (row: appType.ResourceView) => formatSize(resourceSize(row)),
     },
     {
-      title: options.t("index.save_path"),
+      title: options.t("index.resource_path"),
       key: "download.outputPath",
+      minWidth: 120,
       render: (row: appType.ResourceView) => {
         const download = options.downloadState(row)
         const command = options.executions.value[row.id]
@@ -211,7 +224,12 @@ export const useResourceTableColumns = (options: ResourceColumnOptions) => {
     },
     {
       key: "actions",
-      width: 190,
+      fixed: "right",
+      width: 160,
+      minWidth: 140,
+      maxWidth: 160,
+      align: "center",
+      className: "[&>.flex]:justify-center [&_.n-button]:!shrink [&_.n-button]:min-w-0",
       render: (row: appType.ResourceView, index: number) =>
         h(Action, {
           key: row.id,

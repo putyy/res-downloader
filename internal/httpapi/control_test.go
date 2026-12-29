@@ -15,6 +15,9 @@ func TestControlTokenIsScopedToAutomation(t *testing.T) {
 	}{
 		{"/api/download/tasks", http.MethodPost, "", http.StatusUnauthorized},
 		{"/api/download/tasks", http.MethodPost, "desktop-token", http.StatusUnauthorized},
+		{"/api/download/tasks/index", http.MethodPost, "control-token", http.StatusNotFound},
+		{"/api/download/tasks/details", http.MethodPost, "control-token", http.StatusNotFound},
+		{"/api/download/tasks/resources", http.MethodPost, "control-token", http.StatusNotFound},
 		{"/api/set-config", http.MethodPost, "control-token", http.StatusNotFound},
 		{"/api/operations/resources", http.MethodPost, "control-token", http.StatusNotFound},
 		{"/api/certificate/install", http.MethodPost, "control-token", http.StatusNotFound},

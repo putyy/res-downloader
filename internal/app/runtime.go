@@ -28,6 +28,8 @@ type Runtime struct {
 	lifecycleMu   sync.Mutex
 	startupMu     sync.Mutex
 	startupCancel context.CancelFunc
+	startupStage  string
+	stageStarted  time.Time
 	stopping      bool
 	startupOnce   sync.Once
 	startupDone   chan struct{}
@@ -81,6 +83,7 @@ func (r *Runtime) initialise(ctx context.Context) error {
 		return err
 	}
 	app, config, logger := r.App, r.Config, r.Logger
+	r.setStartupStage("preparing")
 	if err := removeLegacyLocalFiles(app.UserDir); err != nil {
 		return fmt.Errorf("remove legacy local files: %w", err)
 	}
@@ -88,6 +91,7 @@ func (r *Runtime) initialise(ctx context.Context) error {
 		return err
 	}
 
+	r.setStartupStage("certificate")
 	certificate, privateKey, err := desktopsystem.InitializeCertificateAuthority(app.UserDir)
 	if err != nil {
 		app.CertificateError = err.Error()
@@ -98,6 +102,7 @@ func (r *Runtime) initialise(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	r.setStartupStage("cache")
 	captures, err := capture.New(filepath.Join(app.UserDir, "capture-cache"))
 	if err != nil {
 		return fmt.Errorf("initialise response capture cache: %w", err)
@@ -106,14 +111,20 @@ func (r *Runtime) initialise(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	r.setStartupStage("system")
 	media := NewMediaEngine(config)
 	system := newSystemSetup(app, config, logger)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	r.setStartupStage("resources")
 	resources := newResource(app, config, media, logger)
 	r.Media, r.System, r.Resources = media, system, resources
 	resources.SetCaptureSource(captures)
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	r.setStartupStage("plugins")
 	initialConfig := config.Snapshot()
 	rules, err := newRuleSet(initialConfig.InterceptionPolicies)
 	if err != nil {
@@ -128,12 +139,18 @@ func (r *Runtime) initialise(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	r.setStartupStage("reconcile")
 	resources.ReconcilePluginAvailability(plugins)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	r.setStartupStage("downloads")
 	downloads := newDownloadScheduler(app, config, resources, plugins, logger)
 	r.Downloads = downloads
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	r.setStartupStage("operations")
 	plugins.SetPageDownloadHandler(func(candidate shared.ResourceCandidate) error {
 		_, err := downloads.Enqueue(candidate)
 		return err
@@ -141,6 +158,7 @@ func (r *Runtime) initialise(ctx context.Context) error {
 	if err := r.initialiseOperations(); err != nil {
 		logger.Esg(err, "operation storage unavailable")
 	}
+	r.setStartupStage("services")
 	resources.SetPlugins(plugins)
 	proxy := NewProxy(app, config, rules, plugins, logger)
 	proxy.SetCaptureStore(captures)
@@ -194,13 +212,19 @@ func (r *Runtime) Start(ctx context.Context) error {
 			r.startupErr = err
 			return
 		}
+		started := time.Now()
 		r.startupErr = r.start(startupCtx)
 		if r.startupErr != nil {
+			r.setStartupStage("cleanup")
 			cleanupCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			if err := r.closeServices(cleanupCtx); err != nil {
 				r.Logger.Esg(err, "release resources after startup failure")
 			}
 			cancel()
+		}
+		r.setStartupStage("")
+		if r.Logger != nil {
+			r.Logger.Info().Bool("ready", r.startupErr == nil).Int64("duration_ms", time.Since(started).Milliseconds()).Msg("application startup finished")
 		}
 	})
 	return r.startupErr
@@ -210,23 +234,27 @@ func (r *Runtime) start(ctx context.Context) error {
 	if err := r.initialise(ctx); err != nil {
 		return err
 	}
+	r.setStartupStage("proxy")
 	if err := r.Proxy.Start(); err != nil {
 		return fmt.Errorf("start capture proxy: %w", err)
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	r.setStartupStage("http")
 	if err := r.HTTP.Start(); err != nil {
 		return fmt.Errorf("start HTTP service: %w", err)
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	r.setStartupStage("scheduler")
 	r.Downloads.Start()
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if r.Control == nil {
+		r.setStartupStage("control")
 		server, err := control.Start(r.App.UserDir, r.HTTP.ControlHandler, func(err error) {
 			r.Logger.Esg(err, "local automation service stopped unexpectedly")
 		})
@@ -239,6 +267,32 @@ func (r *Runtime) start(ctx context.Context) error {
 		}
 	}
 	return ctx.Err()
+}
+
+// Keep progress available to the startup screen while Start owns lifecycleMu.
+// Only Start advances stages. Never hold startupMu during log I/O.
+func (r *Runtime) setStartupStage(stage string) {
+	now := time.Now()
+	r.startupMu.Lock()
+	previous, started := r.startupStage, r.stageStarted
+	r.startupStage, r.stageStarted = stage, now
+	r.startupMu.Unlock()
+
+	if r.Logger == nil {
+		return
+	}
+	if previous != "" {
+		event := r.Logger.Info().Str("stage", previous).Int64("duration_ms", now.Sub(started).Milliseconds())
+		if previous == "resources" && r.Resources != nil {
+			event.Int("records", r.Resources.RecordCount())
+		} else if previous == "downloads" && r.Downloads != nil {
+			event.Int("records", r.Downloads.TaskCount())
+		}
+		event.Msg("application startup stage finished")
+	}
+	if stage != "" {
+		r.Logger.Info().Str("stage", stage).Msg("application startup stage started")
+	}
 }
 
 // Stop between initialization stages, while retaining the lifecycle lock until

@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -42,7 +43,7 @@ type PluginManager struct {
 	operationGeneration uint64
 	operations          *operation.Service
 	operationDownload   func(context.Context, shared.ResourceCandidate) (string, error)
-	operationDownloads  func() []shared.DownloadTaskRecord
+	operationDownloads  func([]string) ([]shared.DownloadTaskRecord, error)
 	artifactHandler     func(shared.OperationArtifact) (io.ReadSeekCloser, shared.OperationArtifact, error)
 	resources           ResourceSink
 	captures            PageCaptureStore
@@ -199,6 +200,7 @@ func (m *PluginManager) Reload() error {
 			continue
 		}
 		directory := filepath.Join(m.pluginDir, entry.Name())
+		logo := base64.StdEncoding.EncodeToString(ReadLogo(directory))
 		source := sources[entry.Name()]
 		runtime, manifestPath, loadErr := m.loadInstalledPlugin(directory, source)
 		if loadErr == nil && runtime.Manifest().ID != entry.Name() {
@@ -214,6 +216,7 @@ func (m *PluginManager) Reload() error {
 			}
 			statuses[id] = shared.PluginStatus{
 				Manifest: shared.PluginManifest{ID: id, Name: id, Runtime: "invalid"},
+				Logo:     logo,
 				Path:     directory, Source: invalidSource, Error: loadErr.Error(), Loaded: false,
 			}
 			continue
@@ -230,7 +233,8 @@ func (m *PluginManager) Reload() error {
 			source = shared.PluginSourceCommunity
 		}
 		status := shared.PluginStatus{
-			Manifest: manifest, Path: manifestPath, Source: source, Loaded: manifest.IsEnabled(), Bundled: bundled, Reloaded: time.Now().Unix(),
+			Manifest: manifest, Logo: logo, Path: manifestPath, Source: source,
+			Loaded: manifest.IsEnabled(), Bundled: bundled, Reloaded: time.Now().Unix(),
 		}
 		pageScripts, pageScriptErr := loadManagedPageScripts(directory, manifest)
 		if pageScriptErr != nil {

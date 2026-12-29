@@ -84,6 +84,8 @@ export const useIndexStore = defineStore("index-store", () => {
   const isProxy = ref(false)
   const baseUrl = ref("")
   const startupState = ref<StartupState>("loading")
+  const startupStage = ref("preparing")
+  let initializing = false
   const startupError = ref("")
   const startupHint = ref("")
   const startupPortUnavailable = ref(false)
@@ -106,8 +108,22 @@ export const useIndexStore = defineStore("index-store", () => {
     }
   }
 
+  // Each pending response is a one-second long poll on the same Go startup.
+  // Only the explicit progress marker is retryable, never a real failure.
+  const waitForBackend = async (check: typeof bind.AppInfo): Promise<ResponseData> => {
+    for (;;) {
+      const response = await check()
+      if (!response) throw new Error("Empty startup response")
+      if (response.code !== 0 || response.data?.starting !== true) return response
+      startupStage.value = response.data.stage || "preparing"
+    }
+  }
+
   const init = async () => {
+    if (initializing) return
+    initializing = true
     startupState.value = "loading"
+    startupStage.value = "preparing"
     startupError.value = ""
     startupHint.value = ""
     startupPortUnavailable.value = false
@@ -123,13 +139,14 @@ export const useIndexStore = defineStore("index-store", () => {
       }
 
       stage = "application-info"
-      const info = (await bind.AppInfo()) as ResponseData
+      const info = await waitForBackend(bind.AppInfo)
       if (info.code !== 1) throw new Error(info.message || "Application information initialization failed")
       appInfo.value = Object.assign({}, appInfo.value, info.data)
       isProxy.value = info.data.IsProxy
 
       stage = "backend-startup"
-      const session = (await bind.APISession()) as ResponseData
+      startupStage.value = "services"
+      const session = await waitForBackend(bind.APISession)
       if (session.code !== 1) {
         startupPortUnavailable.value = session.data?.portUnavailable === true
         if (startupPortUnavailable.value) {
@@ -158,6 +175,8 @@ export const useIndexStore = defineStore("index-store", () => {
       startupError.value = `stage: ${stage}\n${frontendErrorDetails(error)}`
       startupState.value = "failed"
       void reportFrontendError("startup", startupError.value)
+    } finally {
+      initializing = false
     }
   }
 
@@ -259,6 +278,7 @@ export const useIndexStore = defineStore("index-store", () => {
     envInfo,
     baseUrl,
     startupState,
+    startupStage,
     startupError,
     startupHint,
     startupPortUnavailable,

@@ -102,6 +102,7 @@ Each plugin uses its own directory:
 plugins/
 └── com.example.video/
     ├── plugin.json
+    ├── logo.png
     ├── main.js
     ├── decrypt.wasm
     ├── fixtures/
@@ -111,6 +112,8 @@ plugins/
 ```
 
 The Manifest can be `plugin.json`, `plugin.yaml`, or `plugin.yml`. In a ZIP, it must be at the archive root or inside its single top-level folder. Entry and asset files must use paths relative to the plugin directory. Symlinks, paths escaping the directory, and oversized files are rejected.
+
+Place an optional `logo.png` next to the Manifest. No Manifest changes are needed. Use a static PNG up to 32 KiB and at most 256 pixels on each side. A square image works best.
 
 Plugins load when the app starts. During development, click **Reload** to load changes. Enabling or disabling plugins and saving plugin settings also refresh the active plugin set. The directory name should match the Manifest `id`.
 
@@ -1018,7 +1021,7 @@ Keep only fields needed to match requests and generate resources. Retain real do
 
 ## Debugging and common errors
 
-Run `plugin lint` and `plugin replay` first, then reload the plugin in the app and trigger new page requests. Check the plugin card and logs for errors:
+Run `plugin lint` and `plugin replay`, then reload the plugin and trigger new page requests. Check the plugin errors and logs.
 
 | Symptom | Common causes |
 | --- | --- |
@@ -1054,6 +1057,6 @@ wails3 task dev
 
 Both `wails3 task dev` and `wails3 build` automatically validate local plugins and prepare embedded files. Restart the development process after editing a plugin.
 
-Plugin directories under `internal/plugin/bundled/` are generated and excluded from Git. They contain only runtime files and licenses; tests and fixtures stay in the plugin source repositories.
+Plugin directories under `internal/plugin/bundled/` are generated and excluded from Git. They contain runtime files, licenses, and the optional `logo.png`. Tests and fixtures stay in the plugin source repositories.
 
 Releases automatically fetch the latest default branches and use the same plugin files across platforms. Before compiling or checking the host directly with Go, run `go run ./cmd/bundleplugins`.

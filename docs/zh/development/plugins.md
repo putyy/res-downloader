@@ -102,6 +102,7 @@ go run main.go plugin pack ./plugins/com.example.my-plugin
 plugins/
 └── com.example.video/
     ├── plugin.json
+    ├── logo.png
     ├── main.js
     ├── decrypt.wasm
     ├── fixtures/
@@ -111,6 +112,8 @@ plugins/
 ```
 
 Manifest 可使用 `plugin.json`、`plugin.yaml` 或 `plugin.yml`。ZIP 中的 Manifest 必须位于压缩包根目录或唯一顶层文件夹内。入口和资源文件必须使用插件目录内的相对路径；符号链接、越界路径和超限文件会被拒绝。
+
+可在 Manifest 同级目录放置 `logo.png`，无需修改 Manifest。图标须为静态 PNG，文件不超过 32 KiB，宽高各不超过 256 像素，建议使用正方形图片。
 
 插件在应用启动时加载一次，开发期间可点击“重新加载”；启停插件和保存插件设置也会刷新当前插件集合。目录名建议与 Manifest 的 `id` 相同。
 
@@ -1018,7 +1021,7 @@ fixture 只保留匹配和生成资源所需的字段。保留真实域名，私
 
 ## 调试与常见错误
 
-先运行 `plugin lint` 和 `plugin replay`，再在应用中重新加载插件并触发新的页面请求，查看插件卡片和日志中的错误：
+先运行 `plugin lint` 和 `plugin replay`，再重新加载插件并触发新的页面请求，结合插件错误提示和日志排查。
 
 | 现象 | 常见原因 |
 | --- | --- |
@@ -1054,6 +1057,6 @@ wails3 task dev
 
 `wails3 task dev` 和 `wails3 build` 会自动校验本地插件并生成内嵌文件。修改插件后，重启开发进程生效。
 
-`internal/plugin/bundled/` 中的插件目录由构建生成，不提交到 Git，仅包含运行文件和许可证。测试和 fixture 保留在插件源码仓库。
+`internal/plugin/bundled/` 中的插件目录由构建生成，不提交到 Git，包含运行文件、许可证和可选的 `logo.png`。测试和 fixture 保留在插件源码仓库。
 
 正式发布自动获取各仓库默认分支的最新代码，各平台使用同一份插件文件。直接使用 Go 编译或检查宿主前，先执行 `go run ./cmd/bundleplugins`。

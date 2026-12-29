@@ -20,11 +20,11 @@ type testBackend struct {
 	tasks    func() []m.DownloadTaskRecord
 }
 
-func (b *testBackend) OperationDownloads() []m.DownloadTaskRecord {
+func (b *testBackend) OperationDownloads(_ []string) ([]m.DownloadTaskRecord, error) {
 	if b.tasks != nil {
-		return b.tasks()
+		return b.tasks(), nil
 	}
-	return nil
+	return nil, nil
 }
 
 func (b *testBackend) Operations() []m.OperationInfo {

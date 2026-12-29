@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	shared "res-downloader/internal/model"
 	"res-downloader/internal/plugin"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -186,12 +187,59 @@ func buildIndex(ctx context.Context, github *githubClient, configuration options
 		}
 		return entries[i].Repository < entries[j].Repository
 	})
-	return shared.PluginStoreIndex{
+	index := shared.PluginStoreIndex{
 		SchemaVersion: shared.PluginStoreSchemaVersion,
 		GeneratedAt:   time.Now().UTC().Format(time.RFC3339),
 		Topic:         configuration.topic,
 		Extensions:    entries,
-	}, nil
+	}
+	metadata, err := json.Marshal(index)
+	if err != nil {
+		return shared.PluginStoreIndex{}, err
+	}
+	github.addLogos(ctx, entries, shared.PluginStoreMaxIndexSize-len(metadata))
+	return index, nil
+}
+
+// Reserve space for all metadata first. Apply optional images in store order
+// so network timing cannot decide which entries fit in the published index.
+func (g *githubClient) addLogos(ctx context.Context, entries []shared.PluginStoreEntry, remaining int) {
+	const fieldSize = len(`,"logo":""`) // Base64 needs no JSON escaping.
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	for batch := range slices.Chunk(entries, indexConcurrency) {
+		if remaining <= fieldSize || ctx.Err() != nil {
+			return
+		}
+		var wait sync.WaitGroup
+		for i := range batch {
+			entry := &batch[i]
+			if entry.Status != shared.PluginStoreAvailable || entry.Release == nil {
+				continue
+			}
+			wait.Go(func() {
+				ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+				defer cancel()
+				logoURL := joinURL(g.rawURL, "/"+entry.Repository+"/"+entry.Release.Tag+"/logo.png")
+				raw, err := g.downloadSmallFile(ctx, logoURL, "image/png", plugin.MaxLogoSize)
+				if err == nil {
+					entry.Logo = plugin.EncodeLogo(raw)
+				}
+			})
+		}
+		wait.Wait()
+		for i := range batch {
+			if batch[i].Logo == "" {
+				continue
+			}
+			size := fieldSize + len(batch[i].Logo)
+			if size > remaining {
+				batch[i].Logo = ""
+				continue
+			}
+			remaining -= size
+		}
+	}
 }
 
 func buildRepositoryEntry(ctx context.Context, github *githubClient, repo repository, stderr io.Writer) shared.PluginStoreEntry {
@@ -331,24 +379,24 @@ func (g *githubClient) graphQL(ctx context.Context, query string, variables map[
 
 func (g *githubClient) downloadManifest(ctx context.Context, repository, tag string) ([]byte, error) {
 	primary := joinURL(g.jsDelivrURL, "/gh/"+repository+"@"+tag+"/plugin.json")
-	raw, err := g.downloadSmallFile(ctx, primary, maxManifestSize)
+	raw, err := g.downloadSmallFile(ctx, primary, "application/json", maxManifestSize)
 	if err == nil {
 		return raw, nil
 	}
 	fallback := joinURL(g.rawURL, "/"+repository+"/"+tag+"/plugin.json")
-	raw, fallbackErr := g.downloadSmallFile(ctx, fallback, maxManifestSize)
+	raw, fallbackErr := g.downloadSmallFile(ctx, fallback, "application/json", maxManifestSize)
 	if fallbackErr != nil {
 		return nil, fmt.Errorf("download tagged plugin.json: jsDelivr: %v; GitHub: %w", err, fallbackErr)
 	}
 	return raw, nil
 }
 
-func (g *githubClient) downloadSmallFile(ctx context.Context, rawURL string, maximum int64) ([]byte, error) {
+func (g *githubClient) downloadSmallFile(ctx context.Context, rawURL, accept string, maximum int64) ([]byte, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
 		return nil, err
 	}
-	request.Header.Set("Accept", "application/json")
+	request.Header.Set("Accept", accept)
 	request.Header.Set("User-Agent", "res-downloader-extension-index")
 	response, err := g.client.Do(request)
 	if err != nil {

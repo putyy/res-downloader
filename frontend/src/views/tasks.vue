@@ -3,6 +3,16 @@
     <NAlert v-if="route.query.taskId" type="info" class="mb-3 [--wails-draggable:no-drag]"
       >{{ t("operations.linked_filter") }} · {{ route.query.taskId }} <NButton text @click="router.replace('/tasks')">{{ t("operations.clear_filter") }}</NButton></NAlert
     >
+    <NAlert
+      v-if="tasks.length > 5000 && !downloadStore.warningDismissed"
+      type="warning"
+      :title="t('tasks.history_warning_title')"
+      closable
+      class="mb-3 shrink-0 [--wails-draggable:no-drag]"
+      @close="downloadStore.warningDismissed = true"
+    >
+      {{ t("tasks.history_warning", {count: tasks.length.toLocaleString()}) }}
+    </NAlert>
     <div class="mx-auto flex min-h-0 w-full flex-1 flex-col">
       <section class="bg-app-background z-20 flex shrink-0 flex-col gap-4 pb-3 [--wails-draggable:drag] [&_.n-tabs-nav--top]:static">
         <NTabs v-model:value="activeTab" type="line" class="app-drag-tabs [--wails-draggable:no-drag]">
@@ -83,17 +93,17 @@
         </NCard>
       </section>
 
-      <div class="min-h-0 flex-1 overflow-y-auto pt-1 [&::-webkit-scrollbar]:hidden">
-        <NSpin :show="loading">
+      <div ref="scroller" class="min-h-0 flex-1 overflow-y-auto pt-1 [&::-webkit-scrollbar]:hidden" @scroll.passive="loadMore">
+        <NSpin :show="loading || (loadingDetails && visibleTasks.length === 0)">
           <NEmpty v-if="!loading && filteredTasks.length === 0" :description="t('tasks.empty')" class="py-16" />
           <div v-else class="space-y-4 [--wails-draggable:no-drag]">
             <TaskListItem
-              v-for="task in filteredTasks"
+              v-for="task in visibleTasks"
               :key="task.id"
               :task="task"
               :now="task.recording && isActiveTask(task) ? now : 0"
               :selectable="batchMode"
-              :selected="selectedIds.includes(task.id)"
+              :selected="selection.has(task.id)"
               @select="selectTask"
               @pause="pauseTask"
               @resume="resumeTask"
@@ -105,6 +115,10 @@
             />
           </div>
         </NSpin>
+        <div v-if="loadingDetails && visibleTasks.length > 0" class="flex justify-center py-4"><NSpin size="small" /></div>
+        <div v-else-if="detailError" class="flex justify-center py-4">
+          <NButton secondary @click="loadDetails">{{ t("tasks.refresh") }}</NButton>
+        </div>
       </div>
     </div>
   </div>
@@ -144,13 +158,15 @@ const filteredTasks = computed(() => {
   if (activeTab.value === "failed") return tasks.value.filter((task) => ["failed", "cancelled", "interrupted"].includes(task.state))
   return tasks.value
 })
-const selectedTasks = computed(() => tasks.value.filter((task) => selectedIds.value.includes(task.id)))
+// Selection applies to the entire filter, including rows not yet scrolled into view.
+const selection = computed(() => new Set(selectedIds.value))
+const selectedTasks = computed(() => tasks.value.filter((task) => selection.value.has(task.id)))
 const filteredTaskIds = computed(() => filteredTasks.value.map((task) => task.id))
-const selectedFilteredCount = computed(() => filteredTaskIds.value.filter((id) => selectedIds.value.includes(id)).length)
+const selectedFilteredCount = computed(() => filteredTaskIds.value.filter((id) => selection.value.has(id)).length)
 const allFilteredSelected = computed(() => filteredTaskIds.value.length > 0 && selectedFilteredCount.value === filteredTaskIds.value.length)
 const someFilteredSelected = computed(() => selectedFilteredCount.value > 0 && !allFilteredSelected.value)
 
-const eligibility: Record<appType.DownloadTaskBatchAction, (task: appType.DownloadTaskRecord) => boolean> = {
+const eligibility: Record<appType.DownloadTaskBatchAction, (task: appType.DownloadTaskIndex) => boolean> = {
   pause: canPauseTask,
   resume: canResumeTask,
   cancel: canCancelTask,
@@ -163,7 +179,8 @@ const eligibleCount = (action: appType.DownloadTaskBatchAction) => eligibleTasks
 const loadTasks = async () => {
   try {
     await downloadStore.load(true)
-    selectedIds.value = selectedIds.value.filter((id) => tasks.value.some((task) => task.id === id))
+    const existing = new Set(tasks.value.map((task) => task.id))
+    selectedIds.value = selectedIds.value.filter((id) => existing.has(id))
   } catch (error) {
     showError(error)
   }
@@ -276,7 +293,46 @@ const now = ref(Date.now())
 const pageActive = ref(false)
 const windowVisible = ref(!document.hidden)
 let recordingTimer: ReturnType<typeof setInterval> | undefined
-const trackRecordingTime = computed(() => pageActive.value && windowVisible.value && filteredTasks.value.some((task) => task.recording && isActiveTask(task)))
+const pageSize = 100
+const displayLimit = ref(pageSize)
+const scroller = ref<HTMLElement>()
+const loadingDetails = ref(false)
+const detailError = ref(false)
+const displayedIds = computed(() => filteredTasks.value.slice(0, displayLimit.value).map((task) => task.id))
+const visibleTasks = computed(() => displayedIds.value.map((id) => downloadStore.details.get(id)!).filter(Boolean))
+
+// Serialize requests. If the filter, page or index changes mid-request, fill
+// only the rows still needed after the response arrives.
+let pendingDetails = false
+const loadDetails = async () => {
+  if (!pageActive.value || loading.value) return
+  if (loadingDetails.value) {
+    pendingDetails = true
+    return
+  }
+  detailError.value = false
+  loadingDetails.value = true
+  try {
+    do {
+      pendingDetails = false
+      await downloadStore.loadDetails(displayedIds.value)
+    } while (pendingDetails && pageActive.value && !loading.value)
+  } catch (error) {
+    detailError.value = true
+    showError(error)
+  } finally {
+    loadingDetails.value = false
+  }
+}
+watch([pageActive, loading, displayedIds], loadDetails)
+
+const loadMore = () => {
+  const el = scroller.value
+  if (!el || loading.value || loadingDetails.value || detailError.value || displayLimit.value >= filteredTasks.value.length) return
+  if (el.scrollHeight - el.scrollTop - el.clientHeight < 400) displayLimit.value += pageSize
+}
+
+const trackRecordingTime = computed(() => pageActive.value && windowVisible.value && visibleTasks.value.some((task) => task.recording && isActiveTask(task)))
 watch(trackRecordingTime, (enabled) => {
   if (recordingTimer !== undefined) clearInterval(recordingTimer)
   recordingTimer = undefined
@@ -306,7 +362,9 @@ onUnmounted(() => {
   if (recordingTimer !== undefined) clearInterval(recordingTimer)
 })
 
-watch(activeTab, () => {
+watch([activeTab, () => route.query.taskId], () => {
+  displayLimit.value = pageSize
+  if (scroller.value) scroller.value.scrollTop = 0
   selectedIds.value = []
 })
 </script>

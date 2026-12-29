@@ -78,6 +78,8 @@ declare module 'vue' {
     OperationPagePicker: typeof import('./src/components/resource/OperationPagePicker.vue')['default']
     OperationStatus: typeof import('./src/components/resource/OperationStatus.vue')['default']
     Password: typeof import('./src/components/Password.vue')['default']
+    PluginCard: typeof import('./src/components/plugin/PluginCard.vue')['default']
+    PluginLogo: typeof import('./src/components/plugin/PluginLogo.vue')['default']
     PluginRuntimeHealth: typeof import('./src/components/plugin/PluginRuntimeHealth.vue')['default']
     Preview: typeof import('./src/components/Preview.vue')['default']
     ResourceTypeCell: typeof import('./src/components/resource/ResourceTypeCell.vue')['default']

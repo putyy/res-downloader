@@ -22,6 +22,8 @@ To be listed in the extension store and available for installation, a plugin nee
 
 Fixtures are not required for store listing, but sanitized data is recommended for validating behavior; see [Release checks](#recommended-release-checks).
 
+To display a [plugin logo](plugins.md#plugin-directories-and-loading) in the store, commit `logo.png` to the repository root before tagging the release.
+
 ## Plugin sources and reserved IDs
 
 **Official** and **Community** are source labels used by the app. Classification depends on the installation method:

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	shared "res-downloader/internal/model"
+	"slices"
 	"sort"
 	"strconv"
 	"time"
@@ -20,6 +21,9 @@ func (r *Resource) clear() error {
 	clear(r.catalog)
 	clear(r.dedupeIndex)
 	clear(r.groupIndex)
+	clear(r.priorGroups)
+	clear(r.children)
+	r.childCount = 0
 	return nil
 }
 
@@ -238,7 +242,7 @@ func (r *Resource) catalogCandidatesLocked() []shared.ResourceCandidate {
 	return candidates
 }
 
-// saveCandidateLocked updates the catalog and both indexes under catalogMux.
+// saveCandidateLocked updates the catalog and its indexes under catalogMux.
 func (r *Resource) saveCandidateLocked(candidate shared.ResourceCandidate) {
 	if r.catalog == nil {
 		r.catalog = make(map[string]shared.ResourceCandidate)
@@ -249,34 +253,85 @@ func (r *Resource) saveCandidateLocked(candidate shared.ResourceCandidate) {
 		r.removeCandidateIndexesLocked(previous)
 	}
 	r.catalog[candidate.ID] = candidate
+	// A publication or restore may deliver the children before their parent.
+	r.childCount += len(r.children[idRef(candidate)])
 	if candidate.DedupeKey != "" {
 		r.dedupeIndex[candidate.DedupeKey] = candidate.ID
 	}
 	if candidate.GroupKey != "" {
-		r.groupIndex[resourceGroupIndexKey(candidate.Source.PluginID, candidate.GroupKey)] = candidate.ID
+		group := resourceGroupIndexKey(candidate.Source.PluginID, candidate.GroupKey)
+		if prior := r.groupIndex[group]; prior == "" {
+			r.childCount += len(r.children[groupRef(candidate)])
+		} else {
+			// Imports can retain distinct IDs for the same group. Only one
+			// parent owns the group-based child references at a time.
+			if r.priorGroups == nil {
+				r.priorGroups = make(map[string][]string)
+			}
+			r.priorGroups[group] = append(r.priorGroups[group], prior)
+		}
+		r.groupIndex[group] = candidate.ID
+	}
+	if ref, ok := parentOf(candidate); ok {
+		if r.children == nil {
+			r.children = make(map[parentRef]map[string]struct{})
+		}
+		if r.children[ref] == nil {
+			r.children[ref] = make(map[string]struct{})
+		}
+		r.children[ref][candidate.ID] = struct{}{}
+		if r.resolveParentLocked(ref) != "" {
+			r.childCount++
+		}
 	}
 }
 
 func (r *Resource) removeCandidateIndexesLocked(candidate shared.ResourceCandidate) {
+	if ref, ok := parentOf(candidate); ok {
+		if r.resolveParentLocked(ref) != "" {
+			r.childCount--
+		}
+		delete(r.children[ref], candidate.ID)
+		if len(r.children[ref]) == 0 {
+			delete(r.children, ref)
+		}
+	}
+	r.childCount -= len(r.children[idRef(candidate)])
 	if r.dedupeIndex[candidate.DedupeKey] == candidate.ID {
 		delete(r.dedupeIndex, candidate.DedupeKey)
 	}
-	groupKey := resourceGroupIndexKey(candidate.Source.PluginID, candidate.GroupKey)
-	if r.groupIndex[groupKey] == candidate.ID {
-		delete(r.groupIndex, groupKey)
+	if candidate.GroupKey == "" {
+		return
+	}
+	group := resourceGroupIndexKey(candidate.Source.PluginID, candidate.GroupKey)
+	prior := r.priorGroups[group]
+	if r.groupIndex[group] == candidate.ID {
+		if len(prior) == 0 {
+			r.childCount -= len(r.children[groupRef(candidate)])
+			delete(r.groupIndex, group)
+			return
+		}
+		r.groupIndex[group] = prior[len(prior)-1]
+		prior = prior[:len(prior)-1]
+	} else if index := slices.Index(prior, candidate.ID); index >= 0 {
+		prior = slices.Delete(prior, index, index+1)
+	}
+	if len(prior) == 0 {
+		delete(r.priorGroups, group)
+	} else {
+		r.priorGroups[group] = prior
 	}
 }
 
 func (r *Resource) childrenOf(parent shared.ResourceCandidate) []shared.ResourceCandidate {
 	children := make([]shared.ResourceCandidate, 0)
-	for _, candidate := range r.catalogCandidates() {
-		samePlugin := candidate.Source.PluginID == parent.Source.PluginID
-		byID := candidate.ParentID != "" && candidate.ParentID == parent.ID
-		byGroup := candidate.ParentID == "" && candidate.ParentGroupKey != "" && candidate.ParentGroupKey == parent.GroupKey
-		if samePlugin && (byID || byGroup) {
-			children = append(children, candidate)
+	r.catalogMux.RLock()
+	for _, ref := range [...]parentRef{idRef(parent), groupRef(parent)} {
+		for id := range r.children[ref] {
+			children = append(children, r.catalog[id])
 		}
 	}
+	r.catalogMux.RUnlock()
 	sort.SliceStable(children, func(i, j int) bool {
 		return candidateCollectionIndex(children[i]) < candidateCollectionIndex(children[j])
 	})

@@ -485,6 +485,7 @@ type BodyAwarePlugin interface {
 
 type PluginStatus struct {
 	Manifest          PluginManifest      `json:"manifest"`
+	Logo              string              `json:"logo,omitempty"` // Base64-encoded logo.png, without a data URL prefix.
 	Path              string              `json:"path,omitempty"`
 	Source            string              `json:"source"`
 	Loaded            bool                `json:"loaded"`

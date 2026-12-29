@@ -12,7 +12,7 @@ import (
 )
 
 func (r *Runtime) initialiseOperations() error {
-	r.Plugins.SetOperationDownloadLookup(r.Downloads.List)
+	r.Plugins.SetOperationDownloadLookup(r.Downloads.AllForResources)
 	r.Plugins.SetOperationDownloadHandler(func(ctx context.Context, candidate m.ResourceCandidate) (string, error) {
 		if !r.Downloads.DurableAvailable() {
 			return "", errors.New("download database unavailable")
@@ -52,7 +52,11 @@ func (r *Runtime) initialiseOperations() error {
 			a.Status = "available"
 			return reader, a, nil
 		}
-		for _, task := range r.Downloads.List() {
+		tasks, err := r.Downloads.Lookup([]string{a.DownloadTaskID})
+		if err != nil {
+			return nil, a, err
+		}
+		for _, task := range tasks {
 			if task.ID != a.DownloadTaskID || task.ResourceID != a.ResourceID || task.PluginID != a.PluginID {
 				continue
 			}

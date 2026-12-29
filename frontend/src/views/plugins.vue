@@ -28,11 +28,13 @@
           <div ref="installedScroll" class="h-full overflow-y-auto [&::-webkit-scrollbar]:hidden">
             <NSpin :show="loading">
               <NEmpty v-if="!loading && pluginStatuses.length === 0" :description="t('plugin.empty')" />
-              <div v-else class="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-4 [--wails-draggable:no-drag]">
+              <div v-else class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,288px),1fr))] gap-3 [--wails-draggable:no-drag]">
                 <InstalledPluginCard
                   v-for="plugin in pluginStatuses"
                   :key="plugin.manifest.id || plugin.path"
+                  :active="activeTab === 'installed'"
                   :plugin="plugin"
+                  :extension="extensionsById.get(plugin.manifest.id)"
                   :updating-id="updatingPluginID"
                   :rollback-id="rollbackPluginID"
                   :uninstalling-id="uninstallingPluginID"
@@ -68,10 +70,11 @@
             </div>
             <NSpin :show="storeLoading">
               <NEmpty v-if="!storeLoading && filteredStoreEntries.length === 0" :description="t('plugin.store_empty')" />
-              <div v-else class="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-4 [--wails-draggable:no-drag]">
+              <div v-else class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,288px),1fr))] gap-3 [--wails-draggable:no-drag]">
                 <StoreExtensionCard
                   v-for="extension in filteredStoreEntries"
                   :key="extension.repository"
+                  :active="activeTab === 'store'"
                   :extension="extension"
                   :installing-repository="storeInstallingRepository"
                   :install-disabled="storeInstallDisabled(extension)"
@@ -196,6 +199,8 @@
 <script lang="ts" setup>
 import {computed, nextTick, onActivated, onMounted, ref} from "vue"
 import axios from "axios"
+import {storeToRefs} from "pinia"
+import {usePluginStore} from "@/stores/plugins"
 import {useI18n} from "vue-i18n"
 import {onBeforeRouteLeave, useRouter} from "vue-router"
 import appApi from "@/api/app"
@@ -216,7 +221,9 @@ interface LocalPluginInspection {
   installed?: {version: string; builtin: boolean; bundled: boolean}
 }
 
-const pluginStatuses = ref<appType.PluginStatus[]>([])
+const plugins = usePluginStore()
+const {pluginStatuses, storeEntries, extensionsById, storeLoading, storeStale, storeWarning, storeUpdateCount} = storeToRefs(plugins)
+const {installedPlugin, storeCanUpdate} = plugins
 const pluginSettingsJSON = ref<Record<string, string>>({})
 const pluginSettingValues = ref<Record<string, Record<string, any>>>({})
 const loading = ref(false)
@@ -249,11 +256,6 @@ const restoreScrollPosition = async () => {
 onBeforeRouteLeave(saveScrollPosition)
 onActivated(restoreScrollPosition)
 
-const storeEntries = ref<appType.PluginStoreEntry[]>([])
-const storeLoading = ref(false)
-const storeLoaded = ref(false)
-const storeStale = ref(false)
-const storeWarning = ref("")
 const storeSearch = ref("")
 const storeSort = ref<"default" | "stars" | "publishedAt" | "updatedAt">("default")
 const storeSortOptions = computed(() => [
@@ -351,42 +353,6 @@ const openResourceRules = () => router.push({path: "/setting", query: {tab: "res
 
 const storeExtensionName = (extension: appType.PluginStoreEntry) => localizedStoreEntry(extension, locale.value).name || extension.name
 
-const installedPlugin = (extension: appType.PluginStoreEntry) => (extension.id ? pluginStatuses.value.find((plugin) => plugin.manifest.id === extension.id) : undefined)
-
-const compareSemanticVersions = (left: string, right: string) => {
-  const parse = (value: string) => {
-    const match = value.match(/^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/)
-    if (!match) return null
-    return {core: match.slice(1, 4).map(Number), prerelease: match[4]?.split(".") ?? []}
-  }
-  const a = parse(left)
-  const b = parse(right)
-  if (!a || !b) return left.localeCompare(right)
-  for (let index = 0; index < 3; index++) {
-    if (a.core[index] !== b.core[index]) return a.core[index] - b.core[index]
-  }
-  if (!a.prerelease.length || !b.prerelease.length) {
-    return a.prerelease.length === b.prerelease.length ? 0 : a.prerelease.length ? -1 : 1
-  }
-  for (let index = 0; index < Math.max(a.prerelease.length, b.prerelease.length); index++) {
-    const av = a.prerelease[index]
-    const bv = b.prerelease[index]
-    if (av === undefined || bv === undefined) return av === bv ? 0 : av === undefined ? -1 : 1
-    if (av === bv) continue
-    const an = /^\d+$/.test(av)
-    const bn = /^\d+$/.test(bv)
-    if (an && bn) return Number(av) - Number(bv)
-    if (an !== bn) return an ? -1 : 1
-    return av.localeCompare(bv)
-  }
-  return 0
-}
-
-const storeCanUpdate = (extension: appType.PluginStoreEntry) => {
-  const installed = installedPlugin(extension)
-  return !!installed && !installed.builtin && !!extension.release && compareSemanticVersions(storePluginVersion(extension), installed.manifest.version) > 0
-}
-
 const storeEntryPriority = (extension: appType.PluginStoreEntry) => {
   if (extension.status !== "available" || !extension.id || !extension.release) return 3
   if (storeCanUpdate(extension)) return 0
@@ -420,11 +386,6 @@ const filteredStoreEntries = computed(() => {
   })
 })
 
-const storeUpdateCount = computed(() => {
-  if (!storeLoaded.value || storeStale.value) return 0
-  return storeEntries.value.filter(storeCanUpdate).length
-})
-
 const storeInstallDisabled = (extension: appType.PluginStoreEntry) => {
   if (extension.status !== "available" || !extension.id || !extension.release) return true
   return !!installedPlugin(extension) && !storeCanUpdate(extension)
@@ -451,12 +412,11 @@ const pluginInstallErrorMessage = (error: unknown) => {
 const loadPlugins = async () => {
   loading.value = true
   try {
-    const res: appType.Res = await appApi.plugins()
+    const res = await plugins.fetchInstalled()
     if (res.code === 0) {
       window?.$message?.error(res.message)
       return
     }
-    pluginStatuses.value = res.data.plugins ?? []
     const settingsJSON: Record<string, string> = {}
     const settingsValues: Record<string, Record<string, any>> = {}
     for (const plugin of pluginStatuses.value) {
@@ -476,22 +436,10 @@ const loadPlugins = async () => {
 }
 
 const loadPluginStore = async (force = false) => {
-  if (storeLoaded.value && !force) return
-  storeLoading.value = true
   try {
-    const res: appType.Res = await appApi.pluginStore()
-    if (res.code === 0) {
-      window?.$message?.error(res.message)
-      return
-    }
-    storeEntries.value = res.data.index?.extensions ?? []
-    storeStale.value = !!res.data.stale
-    storeWarning.value = res.data.warning ?? ""
-    storeLoaded.value = true
+    await plugins.fetchStore(force)
   } catch (error) {
-    window?.$message?.error(String(error))
-  } finally {
-    storeLoading.value = false
+    window.$message?.error(error instanceof Error ? error.message : String(error))
   }
 }
 

@@ -83,7 +83,7 @@ res-downloader cli downloads retry --id TASK_ID --json
 
 ## 发现和执行插件业务操作
 
-可用操作由已安装插件决定。先在插件卡片的“高级操作”中启用所需的自动化调用，打开对应网页并按需登录；多个匹配页面时选择目标页面。
+在插件的“高级操作”中，为插件和目标操作分别启用 CLI / MCP。打开对应网页并按需登录，多个页面匹配时选择目标页面。
 
 ```bash
 res-downloader cli operations list --args '{}' --json

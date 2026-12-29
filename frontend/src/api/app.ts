@@ -1,4 +1,5 @@
 import request from "@/api/request"
+import type {appType} from "@/types/app"
 
 const pluginStoreRequestTimeout = 25_000
 const pluginInstallRequestTimeout = 75_000
@@ -80,6 +81,15 @@ export default {
   },
   downloadTasks() {
     return request({url: "api/download/tasks", method: "post"})
+  },
+  downloadTaskIndex(): Promise<appType.Res<appType.DownloadTaskIndex[]>> {
+    return request({url: "api/download/tasks/index", method: "post"})
+  },
+  downloadTaskDetails(ids: string[]): Promise<appType.Res<appType.DownloadTaskRecord[]>> {
+    return request({url: "api/download/tasks/details", method: "post", data: {ids}})
+  },
+  downloadResourceTasks(ids: string[]): Promise<appType.Res<appType.DownloadTaskRecord[]>> {
+    return request({url: "api/download/tasks/resources", method: "post", data: {ids}})
   },
   retryDownload(id: string) {
     return request({url: "api/download/retry", method: "post", data: {id}})

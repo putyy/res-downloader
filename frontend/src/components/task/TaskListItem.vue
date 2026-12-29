@@ -127,7 +127,7 @@ const progressPercentage = computed(() => {
 })
 const progressText = computed(() => {
   const {downloaded, total} = progress.value
-  if ((props.task.items?.length ?? 0) > 0) {
+  if ((props.task.itemCount ?? props.task.items?.length ?? 0) > 0) {
     return t("tasks.collection_progress", {done: downloaded, total})
   }
   return t("tasks.byte_progress", {

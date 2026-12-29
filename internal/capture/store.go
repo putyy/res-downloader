@@ -18,6 +18,7 @@ import (
 
 const (
 	captureCacheTTL = 24 * time.Hour
+	pruneBatchSize  = 64
 	maxCaptureSize  = int64(16 * 1024 * 1024 * 1024)
 )
 
@@ -50,6 +51,14 @@ type Store struct {
 	mu      sync.Mutex
 	entries map[string]*entry
 	closed  bool
+
+	// The startup sweep and first access use the same expiry boundary.
+	cutoff      time.Time
+	cancelPrune context.CancelFunc
+	pruneWG     sync.WaitGroup
+	// The single sweeper reserves one digest under mu during deletion.
+	removing string
+	removed  chan struct{}
 }
 
 func New(root string) (*Store, error) {
@@ -59,8 +68,12 @@ func New(root string) (*Store, error) {
 	if err := os.MkdirAll(root, 0700); err != nil {
 		return nil, err
 	}
-	store := &Store{root: root, entries: make(map[string]*entry)}
-	store.pruneExpired()
+	ctx, cancel := context.WithCancel(context.Background())
+	store := &Store{
+		root: root, entries: make(map[string]*entry),
+		cutoff: time.Now().Add(-captureCacheTTL), cancelPrune: cancel,
+	}
+	store.pruneWG.Go(func() { store.pruneExpired(ctx) })
 	return store, nil
 }
 
@@ -286,6 +299,9 @@ func (s *Store) Close() error {
 	if s == nil {
 		return nil
 	}
+	if s.cancelPrune != nil {
+		s.cancelPrune()
+	}
 	s.mu.Lock()
 	s.closed = true
 	entries := make([]*entry, 0, len(s.entries))
@@ -293,6 +309,7 @@ func (s *Store) Close() error {
 		entries = append(entries, item)
 	}
 	s.mu.Unlock()
+	s.pruneWG.Wait()
 	for _, item := range entries {
 		item.mu.Lock()
 		item.signalLocked()
@@ -308,6 +325,12 @@ func (s *Store) getEntry(key string) (*entry, error) {
 	digest := fmt.Sprintf("%x", sha256.Sum256([]byte(key)))
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	for s.removing == digest {
+		done := s.removed
+		s.mu.Unlock()
+		<-done
+		s.mu.Lock()
+	}
 	if s.closed {
 		return nil, errors.New("capture store is closed")
 	}
@@ -315,20 +338,41 @@ func (s *Store) getEntry(key string) (*entry, error) {
 		return existing, nil
 	}
 	directory := filepath.Join(s.root, digest)
-	if err := os.MkdirAll(directory, 0700); err != nil {
+	// A lookup may win the race with the sweep. Never load stale metadata
+	// or merge new ranges with bytes which expired before startup.
+	info, err := os.Lstat(directory)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
+	}
+	exists := info != nil
+	if exists && info.IsDir() && info.ModTime().Before(s.cutoff) {
+		if err := os.RemoveAll(directory); err != nil {
+			return nil, err
+		}
+		exists = false
 	}
 	item := &entry{
 		dir: directory, dataPath: filepath.Join(directory, "data.bin"),
 		metaPath: filepath.Join(directory, "metadata.json"), changed: make(chan struct{}),
 	}
-	if raw, err := os.ReadFile(item.metaPath); err == nil {
-		if json.Unmarshal(raw, &item.meta) != nil || item.meta.Total < 0 || item.meta.Total > maxCaptureSize {
-			item.meta = metadata{}
+	if !exists || !info.IsDir() {
+		if err := os.MkdirAll(directory, 0700); err != nil {
+			return nil, err
 		}
+	}
+	if exists {
+		item.loadMetadata()
 	}
 	s.entries[digest] = item
 	return item, nil
+}
+
+func (e *entry) loadMetadata() {
+	if raw, err := os.ReadFile(e.metaPath); err == nil {
+		if json.Unmarshal(raw, &e.meta) != nil || e.meta.Total < 0 || e.meta.Total > maxCaptureSize {
+			e.meta = metadata{}
+		}
+	}
 }
 
 type rangeWriter struct {
@@ -577,19 +621,52 @@ func copyCapture(ctx context.Context, sourcePath, destination string, total int6
 	return nil
 }
 
-func (s *Store) pruneExpired() {
-	entries, err := os.ReadDir(s.root)
+func (s *Store) pruneExpired(ctx context.Context) {
+	dir, err := os.Open(s.root)
 	if err != nil {
 		return
 	}
-	cutoff := time.Now().Add(-captureCacheTTL)
-	for _, item := range entries {
-		if !item.IsDir() || len(item.Name()) != sha256.Size*2 {
-			continue
+	defer dir.Close()
+	for ctx.Err() == nil {
+		entries, err := dir.ReadDir(pruneBatchSize)
+		for _, item := range entries {
+			if ctx.Err() != nil {
+				return
+			}
+			if !item.IsDir() || len(item.Name()) != sha256.Size*2 {
+				continue
+			}
+			if info, err := item.Info(); err == nil && info.ModTime().Before(s.cutoff) {
+				s.removeExpired(item.Name())
+			}
 		}
-		info, statErr := item.Info()
-		if statErr == nil && info.ModTime().Before(cutoff) {
-			_ = os.RemoveAll(filepath.Join(s.root, item.Name()))
+		if err != nil {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(10 * time.Millisecond):
 		}
 	}
+}
+
+func (s *Store) removeExpired(name string) {
+	// On case-insensitive filesystems the scanned name may alias a digest.
+	digest := strings.ToLower(name)
+	s.mu.Lock()
+	if s.closed || s.entries[digest] != nil {
+		s.mu.Unlock()
+		return
+	}
+	s.removing, s.removed = digest, make(chan struct{})
+	s.mu.Unlock()
+
+	// Only lookups for this digest wait for filesystem deletion.
+	_ = os.RemoveAll(filepath.Join(s.root, name))
+
+	s.mu.Lock()
+	close(s.removed)
+	s.removing, s.removed = "", nil
+	s.mu.Unlock()
 }

@@ -15,10 +15,31 @@
         </div>
       </div>
 
-      <div v-if="store.startupState === 'loading'" class="flex flex-col items-center py-14">
-        <NSpin size="large" />
-        <div class="mt-5 text-base font-medium">{{ t("startup.loading_title") }}</div>
-        <div class="text-app-muted mt-2 text-sm">{{ t("startup.loading_tip") }}</div>
+      <div v-if="store.startupState === 'loading'">
+        <div class="flex flex-col items-center" :class="slow ? 'py-8' : 'py-14'">
+          <NSpin size="large" />
+          <div class="mt-5 text-base font-medium" role="status">
+            {{ elapsed >= 5 ? t(`startup.stages.${store.startupStage}`) : t("startup.loading_title") }}
+          </div>
+          <div class="text-app-muted mt-2 text-sm tabular-nums">
+            {{ elapsed >= 5 ? t("startup.elapsed", {seconds: elapsed}) : t("startup.loading_tip") }}
+          </div>
+        </div>
+        <template v-if="slow">
+          <NAlert :type="showWarning ? 'warning' : 'info'" :show-icon="false" :title="t(showWarning ? 'startup.delayed_title' : 'startup.slow_title')">
+            {{ t(showWarning ? "startup.delayed_tip" : "startup.slow_tip") }}
+          </NAlert>
+          <div class="mt-5 flex flex-wrap gap-2 [--wails-draggable:no-drag]">
+            <NButton v-if="showWarning" type="primary" @click="acknowledged = true">{{ t("startup.keep_waiting") }}</NButton>
+            <NButton secondary @click="openLogDirectory">
+              <template #icon
+                ><NIcon><FolderOpenOutline /></NIcon
+              ></template>
+              {{ t("startup.open_logs") }}
+            </NButton>
+            <NButton v-if="elapsed >= 90" secondary @click="Application.Quit()">{{ t("startup.quit") }}</NButton>
+          </div>
+        </template>
       </div>
 
       <div v-else class="mt-7 [--wails-draggable:no-drag]">
@@ -65,7 +86,7 @@ import {NButton, NIcon, useDialog} from "naive-ui"
 import {useI18n} from "vue-i18n"
 import {useIndexStore} from "@/stores"
 import Screen from "@/components/Screen.vue"
-import {Clipboard} from "@wailsio/runtime"
+import {Application, Clipboard} from "@wailsio/runtime"
 import * as bind from "../../bindings/res-downloader/internal/app/bind"
 import {frontendErrorDetails, reportFrontendError} from "@/services/diagnostics"
 import {revealStartupWindow} from "@/services/startupWindow"
@@ -76,6 +97,10 @@ const dialog = useDialog()
 const changingPort = ref(false)
 const confirmingPort = ref(false)
 const showLoadingCard = ref(false)
+const elapsed = ref(0)
+const acknowledged = ref(false)
+const slow = computed(() => elapsed.value >= 30)
+const showWarning = computed(() => elapsed.value >= 90 && !acknowledged.value)
 
 // Avoid flashing the loading card on fast startups. Errors remain immediate;
 // each retry gets a fresh delay, cancelled on completion or unmount.
@@ -84,10 +109,19 @@ watch(
   (state, _previous, onCleanup) => {
     showLoadingCard.value = false
     if (state !== "loading") return
+    elapsed.value = 0
+    acknowledged.value = false
+    const started = performance.now()
     const timer = setTimeout(() => {
       showLoadingCard.value = true
     }, 400)
-    onCleanup(() => clearTimeout(timer))
+    const clock = setInterval(() => {
+      elapsed.value = Math.floor((performance.now() - started) / 1000)
+    }, 1000)
+    onCleanup(() => {
+      clearTimeout(timer)
+      clearInterval(clock)
+    })
   },
   {immediate: true},
 )

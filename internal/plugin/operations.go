@@ -35,19 +35,19 @@ func (pm *PluginManager) SetOperationDownloadHandler(handler func(context.Contex
 
 // OperationDownloads provides actual scheduler records for reconciling downloads
 // created after resource publication but before finalization completes.
-func (pm *PluginManager) SetOperationDownloadLookup(lookup func() []m.DownloadTaskRecord) {
+func (pm *PluginManager) SetOperationDownloadLookup(lookup func([]string) ([]m.DownloadTaskRecord, error)) {
 	pm.mu.Lock()
 	pm.operationDownloads = lookup
 	pm.mu.Unlock()
 }
-func (pm *PluginManager) OperationDownloads() []m.DownloadTaskRecord {
+func (pm *PluginManager) OperationDownloads(resourceIDs []string) ([]m.DownloadTaskRecord, error) {
 	pm.mu.RLock()
 	lookup := pm.operationDownloads
 	pm.mu.RUnlock()
 	if lookup == nil {
-		return nil
+		return nil, nil
 	}
-	return lookup()
+	return lookup(resourceIDs)
 }
 func (pm *PluginManager) SetArtifactHandler(handler func(m.OperationArtifact) (io.ReadSeekCloser, m.OperationArtifact, error)) {
 	pm.mu.Lock()

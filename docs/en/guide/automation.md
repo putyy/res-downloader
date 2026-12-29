@@ -83,7 +83,7 @@ Each request has a default timeout of 15 seconds. Add `--timeout 30s` after a sp
 
 ## Discover and invoke plugin operations
 
-Available operations depend on installed plugins. Enable automation for the required operations under the plugin card's **Advanced operations**, then open the matching webpage and sign in if needed. Select the target page when several match.
+In **Advanced operations**, enable CLI / MCP access for both the plugin and the target operation. Open the matching webpage and sign in if needed. If several pages match, select the target page.
 
 ```bash
 res-downloader cli operations list --args '{}' --json

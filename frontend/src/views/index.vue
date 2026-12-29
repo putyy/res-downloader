@@ -125,6 +125,7 @@
       <NDataTable
         class="resource-table [--wails-draggable:no-drag]"
         :columns="columns"
+        :scroll-x="990"
         :data="filteredData"
         children-key="children"
         :indent="0"
@@ -170,7 +171,7 @@
 <script lang="ts" setup>
 import type {DataTableFilterState, DataTableRowKey} from "naive-ui"
 import {NButton, NDataTable, NIcon, NPopover, NSpace} from "naive-ui"
-import {computed, onActivated, onDeactivated, onMounted, onUnmounted, ref, watch} from "vue"
+import {computed, onActivated, onDeactivated, onMounted, onUnmounted, ref, toRaw, watch} from "vue"
 import type {appType} from "@/types/app"
 import Preview from "@/components/Preview.vue"
 import ShowLoading from "@/components/ShowLoading.vue"
@@ -188,6 +189,7 @@ import {downloadTaskProgress, formatDownloadBytes} from "@/services/downloadProg
 import ImportJson from "@/components/ImportJson.vue"
 import {useEventStore} from "@/stores/event"
 import {useDownloadStore} from "@/stores/download"
+import {usePluginStore} from "@/stores/plugins"
 import {activeTaskStates} from "@/components/task/taskState"
 import {Browser, Clipboard} from "@wailsio/runtime"
 import Password from "@/components/Password.vue"
@@ -199,6 +201,7 @@ import type {MessageReactive} from "naive-ui"
 const {t, locale} = useI18n()
 const eventStore = useEventStore()
 const downloadStore = useDownloadStore()
+const pluginStore = usePluginStore()
 const isProxy = computed(() => {
   return store.isProxy
 })
@@ -235,15 +238,29 @@ const updateResourceRecordCount = (value: unknown, afterCleanup = false) => {
   })
 }
 const filterKinds = ref<string[]>([])
-const resourceDepths = computed(() => {
-  const depths = new Map<string, number>()
-  const collect = (item: appType.ResourceView, depth: number) => {
-    depths.set(item.id, depth)
-    ;(item.children ?? []).forEach((child) => collect(child, depth + 1))
+// Stable positions allow prepending a capture batch without reindexing older pages.
+const rootPositions = new Map<string, number>()
+let firstRootPosition = 0
+const resourceDepths = ref(new Map<string, number>())
+const indexDepths = (item: appType.ResourceView, depth = 0): boolean => {
+  let adoptedRoot = depth > 0 && rootPositions.has(item.id)
+  resourceDepths.value.set(item.id, depth)
+  for (const child of item.children ?? []) {
+    if (indexDepths(child, depth + 1)) adoptedRoot = true
   }
-  data.value.forEach((root) => collect(root, 0))
-  return depths
-})
+  return adoptedRoot
+}
+const reindexRoots = (rows: appType.ResourceView[]) => {
+  firstRootPosition = 0
+  rootPositions.clear()
+  rows.forEach((row, index) => rootPositions.set(row.id, index))
+  data.value = rows
+}
+const replaceResourceRows = (rows: appType.ResourceView[]) => {
+  reindexRoots(rows)
+  resourceDepths.value.clear()
+  for (const row of rows) indexDepths(row)
+}
 const filteredData = computed(() => {
   let result = data.value
   const resourceId = String(route.query.resourceId || "")
@@ -391,7 +408,7 @@ const refreshPluginMetadata = (): Promise<void> => {
   pluginMetadataAttemptedAt = Date.now()
   pluginMetadataLoading = (async () => {
     try {
-      const res = (await appApi.plugins()) as appType.Res
+      const res = await pluginStore.fetchInstalled()
       if (res.code !== 1 || generation !== pluginMetadataGeneration) return
       const plugins: appType.PluginStatus[] = res.data.plugins ?? []
       const loadedPlugins = plugins.filter((plugin) => plugin.loaded)
@@ -423,8 +440,6 @@ onMounted(() => {
   }
 
   restoreResourceTypes()
-  void downloadStore.load().catch((error) => window.$message?.error(String(error.message ?? error)))
-
   appApi.listResources({offset: 0, limit: resourcePageSize}).then((res: appType.Res) => {
     if (res.code !== 1) {
       window?.$message?.error(res.message)
@@ -457,9 +472,7 @@ onMounted(() => {
     eventStore.addHandle({
       type: "resourceAdded",
       event: (res: appType.ResourceView) => {
-        const exists = data.value.some((item) => item.id === res.id)
-        upsertResourceRoot(res)
-        if (!exists) resourceTotal.value++
+        resourceTotal.value += upsertResourceRoots([res])
       },
     }),
   )
@@ -468,7 +481,7 @@ onMounted(() => {
     eventStore.addHandle({
       type: "resourceUpdated",
       event: (res: appType.ResourceView) => {
-        upsertResourceRoot(res)
+        upsertResourceRoots([res])
       },
     }),
   )
@@ -477,7 +490,7 @@ onMounted(() => {
     eventStore.addHandle({
       type: "resourcesBatch",
       event: (payload: {items?: appType.ResourceView[]; total?: number; recordCount?: number}) => {
-        for (const resource of payload?.items ?? []) upsertResourceRoot(resource)
+        upsertResourceRoots(payload?.items ?? [])
         const nextTotal = Number(payload?.total ?? Math.max(resourceTotal.value, data.value.length))
         if (nextResourceOffset.value > 0 && nextTotal > resourceTotal.value) {
           nextResourceOffset.value += nextTotal - resourceTotal.value
@@ -564,22 +577,61 @@ watch(
   {flush: "post"},
 )
 
-const upsertResourceRoot = (resource: appType.ResourceView) => {
-  const index = data.value.findIndex((item) => item.id === resource.id)
-  if (index >= 0) {
-    data.value[index] = mergeResource(resource, data.value[index])
-    return
+const upsertResourceRoots = (resources: appType.ResourceView[], append = store.globalConfig.InsertTail) => {
+  const additions = new Map<string, appType.ResourceView>()
+  let adoptedRoot = false
+  for (const resource of resources) {
+    const position = rootPositions.get(resource.id)
+    if (position === undefined) {
+      const pending = additions.get(resource.id)
+      additions.set(resource.id, pending ? mergeResource(resource, pending) : resource)
+      continue
+    }
+    const index = position - firstRootPosition
+    const merged = mergeResource(resource, data.value[index])
+    data.value[index] = merged
+    if (indexDepths(merged)) adoptedRoot = true
   }
-  if (store.globalConfig.InsertTail) data.value.push(resource)
-  else data.value.unshift(resource)
+  if (!additions.size && !adoptedRoot) return 0
+  const rows = [...additions.values()]
+  // Preserve the order produced by repeated unshift calls for live captures.
+  if (!append) {
+    rows.reverse()
+    firstRootPosition -= rows.length
+  }
+  const start = append ? firstRootPosition + data.value.length : firstRootPosition
+  rows.forEach((row, index) => {
+    rootPositions.set(row.id, start + index)
+    if (indexDepths(row)) adoptedRoot = true
+  })
+  // A collection may arrive after one of its children was already shown as a
+  // root. Keep its selection and task state, but display it only in the tree.
+  if (adoptedRoot) {
+    const previous = toRaw(data.value)
+    const remaining = previous.filter((item) => !resourceDepths.value.get(item.id))
+    reindexRoots(append ? remaining.concat(rows) : rows.concat(remaining))
+    return data.value.length - previous.length
+  } else if (append) {
+    // Bound the argument count even when a live batch exceeds the page size.
+    for (let i = 0; i < rows.length; i += resourcePageSize) data.value.push(...rows.slice(i, i + resourcePageSize))
+  } else {
+    // Prepend once without triggering a reactive write for every shifted row.
+    data.value = rows.concat(toRaw(data.value))
+  }
+  return rows.length
+}
+
+// A saved page may reference old tasks, including tasks on collection children.
+// New captures get their task state from the live download events.
+const loadPageDownloads = (resources: appType.ResourceView[]) => {
+  const ids = new Set<string>()
+  for (const root of resources) visitResource(root, (row) => ids.add(row.id))
+  if (ids.size) void downloadStore.loadResources([...ids]).catch((error) => window.$message?.error(String(error.message ?? error)))
 }
 
 const appendResourcePage = (resources: appType.ResourceView[]) => {
-  for (const resource of resources) {
-    const index = data.value.findIndex((item) => item.id === resource.id)
-    if (index >= 0) data.value[index] = mergeResource(resource, data.value[index])
-    else data.value.push(resource)
-  }
+  upsertResourceRoots(resources, true)
+  loadPageDownloads(resources)
 }
 
 watch(resourcesType, () => {
@@ -614,7 +666,7 @@ const downloadState = (row: appType.ResourceView): appType.ResourceDownloadState
     task.error ||
     (task.state === "paused"
       ? t("tasks.paused")
-      : (task.items?.length ?? 0) > 0
+      : (task.itemCount ?? task.items?.length ?? 0) > 0
         ? `${progress.downloaded}/${progress.total}`
         : progress.total > 0
           ? `${Math.floor(progress.percentage)}%`
@@ -654,14 +706,25 @@ const findResource = (id: string): appType.ResourceView | undefined => {
   return findResourceInTree(data.value, id)
 }
 
-const removeResource = (id: string) => {
-  const resource = findResource(id)
+const removeResources = (ids: string[]) => {
   const removedIds = new Set<string>()
-  if (resource) visitResource(resource, (item) => removedIds.add(item.id))
-  if (removeResourceFromTree(data.value, id)) {
-    expandedRowKeys.value = expandedRowKeys.value.filter((key) => !removedIds.has(String(key)))
-    checkedRowKeysValue.value = checkedRowKeysValue.value.filter((key) => !removedIds.has(String(key)))
+  const deletedRoots = new Set<string>()
+  for (const id of ids) {
+    const position = rootPositions.get(id)
+    const resource = position === undefined ? findResource(id) : data.value[position - firstRootPosition]
+    if (!resource) continue
+    visitResource(resource, (item) => removedIds.add(item.id))
+    if (position === undefined) removeResourceFromTree(data.value, id)
+    else deletedRoots.add(id)
   }
+  if (deletedRoots.size) {
+    const remaining = toRaw(data.value).filter((item) => !deletedRoots.has(item.id))
+    reindexRoots(remaining)
+    resourceTotal.value = Math.max(0, resourceTotal.value - deletedRoots.size)
+  }
+  for (const id of removedIds) resourceDepths.value.delete(id)
+  expandedRowKeys.value = expandedRowKeys.value.filter((key) => !removedIds.has(String(key)))
+  checkedRowKeysValue.value = checkedRowKeysValue.value.filter((key) => !removedIds.has(String(key)))
 }
 
 const resetTableHeight = () => {
@@ -911,9 +974,7 @@ const dataAction = (row: appType.ResourceView, index: number, type: string) => {
       }
       appApi.deleteResources({ids: [row.id]}).then((res) => {
         if (res.code === 1) {
-          const isRoot = data.value.some((item) => item.id === row.id)
-          removeResource(row.id)
-          if (isRoot) resourceTotal.value = Math.max(0, resourceTotal.value - 1)
+          removeResources([row.id])
           updateResourceRecordCount(res.data?.recordCount, true)
         } else window?.$message?.error(res.message)
       })
@@ -1093,7 +1154,7 @@ const clear = async () => {
       window?.$message?.error(response.message)
       return
     }
-    data.value = []
+    replaceResourceRows([])
     expandedRowKeys.value = []
     resourceTotal.value = 0
     updateResourceRecordCount(response.data?.recordCount ?? 0, true)
@@ -1107,9 +1168,7 @@ const clear = async () => {
     window?.$message?.error(response.message)
     return
   }
-  const deletedRootCount = data.value.filter((item) => deletedIds.includes(item.id)).length
-  deletedIds.forEach(removeResource)
-  resourceTotal.value = Math.max(0, resourceTotal.value - deletedRootCount)
+  removeResources(deletedIds)
   updateResourceRecordCount(response.data?.recordCount, true)
 }
 
@@ -1136,7 +1195,8 @@ const handleImport = (content: string) => {
         return
       }
       appApi.listResources({offset: 0, limit: resourcePageSize}).then((page: appType.Res) => {
-        data.value = page.data?.items ?? []
+        replaceResourceRows(page.data?.items ?? [])
+        loadPageDownloads(data.value)
         resourceTotal.value = Number(page.data?.total ?? data.value.length)
         updateResourceRecordCount(page.data?.recordCount)
         nextResourceOffset.value = Number(page.data?.nextOffset ?? 0)

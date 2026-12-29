@@ -9,7 +9,6 @@ import (
 	"res-downloader/internal/config"
 	"res-downloader/internal/logging"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -31,17 +30,22 @@ type Scheduler struct {
 	queue        chan string
 	enqueueReady map[string]chan struct{}
 	mu           sync.RWMutex
-	tasks        map[string]shared.DownloadTaskRecord
-	byResource   map[string]string
-	cancelFuncs  map[string]context.CancelCauseFunc
-	wg           sync.WaitGroup
-	closeOnce    sync.Once
-	startOnce    sync.Once
-	workers      int
-	workerMu     sync.Mutex
-	workerStops  []chan struct{}
-	started      bool
-	lastProgress map[string]time.Time
+	// Only tasks currently owned by this session need full snapshots. History
+	// stays on disk until requested or promoted by a retry/resume.
+	tasks           map[string]shared.DownloadTaskRecord
+	history         map[string]TaskIndex
+	resourceTaskIDs map[string][]string
+	byResource      map[string]string // active/paused owner, independent of history
+	restoredPending []string
+	cancelFuncs     map[string]context.CancelCauseFunc
+	wg              sync.WaitGroup
+	closeOnce       sync.Once
+	startOnce       sync.Once
+	workers         int
+	workerMu        sync.Mutex
+	workerStops     []chan struct{}
+	started         bool
+	lastProgress    map[string]time.Time
 
 	updateReserved bool
 }
@@ -92,10 +96,19 @@ func NewScheduler(userDir string, config *config.Config, resources ResourceServi
 func (s *Scheduler) Start() {
 	s.startOnce.Do(func() {
 		s.workerMu.Lock()
+		defer s.workerMu.Unlock()
+		if s.ctx.Err() != nil {
+			return
+		}
 		s.started = true
 		s.resizeWorkersLocked(s.workers)
-		s.workerMu.Unlock()
-		s.requeuePending()
+		// The queue is bounded. Waiting for a free slot must not hold up
+		// application startup, even when every worker is busy downloading.
+		if len(s.restoredPending) > 0 {
+			s.wg.Add(1)
+			go s.requeuePending(s.restoredPending)
+			s.restoredPending = nil
+		}
 	})
 }
 
@@ -128,39 +141,6 @@ func (s *Scheduler) resizeWorkersLocked(count int) {
 	}
 }
 
-func (s *Scheduler) restore() {
-	records, err := s.store.List()
-	if err != nil {
-		s.logger.Esg(err, "restore download tasks")
-		return
-	}
-	now := time.Now().UnixMilli()
-	for _, task := range records {
-		if task.State == shared.DownloadTaskPending && taskNeedsRecaptureForHeaders(task) {
-			task.State = shared.DownloadTaskInterrupted
-			task.Error = "non-persistent request headers require recapture"
-			task.UpdatedAt = now
-			_ = s.store.Upsert(task)
-		}
-		switch task.State {
-		case shared.DownloadTaskPausing:
-			task.State = shared.DownloadTaskPaused
-			task.Error = ""
-			task.UpdatedAt = now
-			_ = s.store.Upsert(task)
-		case shared.DownloadTaskResolving, shared.DownloadTaskDownloading, shared.DownloadTaskProcessing:
-			task.State = shared.DownloadTaskInterrupted
-			task.Error = "application exited before the task completed"
-			task.UpdatedAt = now
-			_ = s.store.Upsert(task)
-		}
-		s.tasks[task.ID] = task
-		if taskOwnsResource(task.State) {
-			s.byResource[task.ResourceID] = task.ID
-		}
-	}
-}
-
 func taskNeedsRecaptureForHeaders(task shared.DownloadTaskRecord) bool {
 	if shared.ResourceNeedsRecaptureForHeaders(task.Resource) {
 		return true
@@ -173,17 +153,14 @@ func taskNeedsRecaptureForHeaders(task shared.DownloadTaskRecord) bool {
 	return false
 }
 
-func (s *Scheduler) requeuePending() {
-	s.mu.RLock()
-	ids := make([]string, 0)
-	for id, task := range s.tasks {
-		if task.State == shared.DownloadTaskPending {
-			ids = append(ids, id)
-		}
-	}
-	s.mu.RUnlock()
+func (s *Scheduler) requeuePending(ids []string) {
+	defer s.wg.Done()
 	for _, id := range ids {
-		s.queue <- id
+		select {
+		case <-s.ctx.Done():
+			return
+		case s.queue <- id:
+		}
 	}
 }
 
@@ -353,6 +330,7 @@ func (s *Scheduler) EnqueueContext(ctx context.Context, resource shared.Resource
 		return shared.DownloadTaskRecord{}, err
 	}
 	s.tasks[id], s.byResource[resource.ID] = task, id
+	s.indexResourceLocked(resource.ID, id)
 	if s.enqueueReady == nil {
 		s.enqueueReady = make(map[string]chan struct{})
 	}
@@ -677,22 +655,6 @@ func (s *Scheduler) taskState(id string) string {
 	return s.tasks[id].State
 }
 
-func (s *Scheduler) List() []shared.DownloadTaskRecord {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	tasks := make([]shared.DownloadTaskRecord, 0, len(s.tasks))
-	for _, task := range s.tasks {
-		tasks = append(tasks, task)
-	}
-	sort.Slice(tasks, func(i, j int) bool {
-		if tasks[i].CreatedAt == tasks[j].CreatedAt {
-			return tasks[i].ID < tasks[j].ID
-		}
-		return tasks[i].CreatedAt > tasks[j].CreatedAt
-	})
-	return tasks
-}
-
 func (s *Scheduler) executionCallbacks(ctx context.Context, task shared.DownloadTaskRecord) ExecutionCallbacks {
 	callbacks := ExecutionCallbacks{Processing: func() { s.processing(ctx, task.ID) }}
 	// Collection counters count completed children, not bytes. A child's byte
@@ -817,7 +779,11 @@ func (s *Scheduler) Pause(id string) (shared.DownloadTaskRecord, error) {
 
 func (s *Scheduler) Resume(id string) (shared.DownloadTaskRecord, error) {
 	s.mu.Lock()
-	task, exists := s.tasks[id]
+	task, exists, err := s.taskLocked(id)
+	if err != nil {
+		s.mu.Unlock()
+		return shared.DownloadTaskRecord{}, err
+	}
 	resumableState := task.State == shared.DownloadTaskPaused || task.State == shared.DownloadTaskInterrupted
 	if !exists || !resumableState || !task.Resumable || s.cancelFuncs[id] != nil || s.ctx.Err() != nil || s.updateReserved {
 		s.mu.Unlock()
@@ -841,6 +807,7 @@ func (s *Scheduler) Resume(id string) (shared.DownloadTaskRecord, error) {
 		s.mu.Unlock()
 		return shared.DownloadTaskRecord{}, err
 	}
+	delete(s.history, id)
 	s.tasks[id], s.byResource[task.ResourceID] = task, id
 	s.mu.Unlock()
 	s.resources.EmitDownloadTaskEvent(task)
@@ -854,7 +821,11 @@ func (s *Scheduler) Resume(id string) (shared.DownloadTaskRecord, error) {
 
 func (s *Scheduler) Retry(id string) (shared.DownloadTaskRecord, error) {
 	s.mu.Lock()
-	task, exists := s.tasks[id]
+	task, exists, err := s.taskLocked(id)
+	if err != nil {
+		s.mu.Unlock()
+		return shared.DownloadTaskRecord{}, err
+	}
 	if !exists || activeDownloadTaskState(task.State) || s.cancelFuncs[id] != nil || s.ctx.Err() != nil || s.updateReserved {
 		s.mu.Unlock()
 		return shared.DownloadTaskRecord{}, errors.New("task cannot be retried")
@@ -871,6 +842,7 @@ func (s *Scheduler) Retry(id string) (shared.DownloadTaskRecord, error) {
 		s.mu.Unlock()
 		return shared.DownloadTaskRecord{}, err
 	}
+	delete(s.history, id)
 	s.tasks[id], s.byResource[task.ResourceID] = task, id
 	s.mu.Unlock()
 	s.resources.EmitDownloadTaskEvent(task)
@@ -884,7 +856,11 @@ func (s *Scheduler) Retry(id string) (shared.DownloadTaskRecord, error) {
 
 func (s *Scheduler) Delete(id string) error {
 	s.mu.Lock()
-	task, exists := s.tasks[id]
+	task, exists, err := s.taskLocked(id)
+	if err != nil {
+		s.mu.Unlock()
+		return err
+	}
 	if !exists {
 		s.mu.Unlock()
 		return errors.New("task not found")
@@ -900,7 +876,14 @@ func (s *Scheduler) Delete(id string) error {
 		}
 	}
 	delete(s.tasks, id)
+	delete(s.history, id)
 	delete(s.lastProgress, id)
+	ids := slices.DeleteFunc(s.resourceTaskIDs[task.ResourceID], func(current string) bool { return current == id })
+	if len(ids) == 0 {
+		delete(s.resourceTaskIDs, task.ResourceID)
+	} else {
+		s.resourceTaskIDs[task.ResourceID] = ids
+	}
 	s.mu.Unlock()
 	_ = s.cleanupWorkspace(task.ID, task.SaveDirectory, task.TempPath)
 	s.resources.EmitDownloadTaskRemoved(id)
@@ -909,24 +892,37 @@ func (s *Scheduler) Delete(id string) error {
 
 func (s *Scheduler) ClearFinished() (int, error) {
 	s.mu.Lock()
-	ids := make([]string, 0)
-	for id, task := range s.tasks {
-		if taskOwnsResource(task.State) || s.cancelFuncs[id] != nil {
-			continue
-		}
+	ids := make([]string, 0, len(s.history))
+	for id := range s.history {
 		ids = append(ids, id)
 	}
+	for id, task := range s.tasks {
+		if !taskOwnsResource(task.State) && s.cancelFuncs[id] == nil {
+			ids = append(ids, id)
+		}
+	}
+	var workspaces []taskWorkspace
 	if s.store != nil {
-		if err := s.store.Delete(ids); err != nil {
+		var err error
+		workspaces, err = s.store.DeleteWithWorkspaces(ids)
+		if err != nil {
 			s.mu.Unlock()
 			return 0, err
 		}
+	} else {
+		for _, id := range ids {
+			task := s.tasks[id]
+			workspaces = append(workspaces, taskWorkspace{ID: id, SaveDirectory: task.SaveDirectory, TempPath: task.TempPath})
+		}
 	}
-	workspaces := make([]shared.DownloadTaskRecord, 0, len(ids))
 	for _, id := range ids {
-		workspaces = append(workspaces, s.tasks[id])
 		delete(s.tasks, id)
 		delete(s.lastProgress, id)
+	}
+	s.history = nil
+	s.resourceTaskIDs = nil
+	for id, task := range s.tasks {
+		s.indexResourceLocked(task.ResourceID, id)
 	}
 	s.mu.Unlock()
 	for _, task := range workspaces {
@@ -942,10 +938,10 @@ func (s *Scheduler) Close() {
 	s.closeOnce.Do(func() {
 		s.workerMu.Lock()
 		s.started = false
-		s.workerMu.Unlock()
 		// Task contexts are children of s.ctx; one cancellation stops every
 		// execution and its input executors before waiting for workers.
 		s.cancel()
+		s.workerMu.Unlock()
 		s.mu.Lock()
 		for id, task := range s.tasks {
 			if activeDownloadTaskState(task.State) {

@@ -15,7 +15,7 @@ Settings are saved automatically. Follow the prompts to correct invalid values. 
 - **Resource Position**: controls whether newly captured resources appear at the top or bottom of the list.
 - **Clear cache and restart**: use this to recover from app problems. It clears certificates, settings, captured resources, task history, operation history and results, capture cache, and download temporary files in the current save directory. It keeps downloaded files, installed plugins, and temporary files in other save directories.
 - **Open log folder**: opens the directory containing `app.log` on your system for diagnosing startup, capture, and download issues. Remove private information before sharing logs.
-- **Check for updates**: checks for updates or retries a failed check at any time. See [In-app updates](installation.md#in-app-updates).
+- **Check for updates**: check for a new version or [retry a failed check](troubleshooting.md#retry-a-failed-update-check) at any time.
 
 ## Filename template
 
@@ -173,15 +173,13 @@ Unclosed braces, empty variable expressions, unknown filters, invalid truncation
 
 ## Appearance
 
-Under **Setting → Appearance**, select Light, Dark, Sakura, Forest, Warm Autumn, or Sea Salt. The selection takes effect immediately. If the saved theme ID is unrecognized, the app uses Light.
-
-Select the edit icon in the upper-right corner of the selected theme card to adjust the sidebar and its selection, workspace and card backgrounds, text, and accent color. The sample plugin card updates as you edit. Choose **Save colors** to apply your changes to the current theme. Each theme keeps its own colors. To reset one, select it, open the editor, choose **Restore default colors**, then **Save colors**.
+Theme changes take effect immediately. Each theme saves its own sidebar, background, text, and accent colors. After restoring the default colors, save the changes to apply them.
 
 ## Interface language
 
 On first launch with no existing configuration, the app reads the system's preferred language: Chinese locales use Chinese; other locales, or a failed detection, use English. The choice is saved with the configuration and retained across launches and upgrades. Later changes to the system language or time zone do not switch it automatically.
 
-Use the language button in the left menu to switch between Chinese and English. The change takes effect immediately.
+You can switch between Chinese and English at any time. The change takes effect immediately.
 
 ## Generic resource rules
 
@@ -204,7 +202,7 @@ Both FFmpeg and FFprobe must show **Available** to confirm that both tools are c
 
 #### Select executables manually
 
-If you prefer not to configure `PATH`, or automatic detection fails, click **Choose file** beside each field and select the actual FFmpeg and FFprobe executables.
+If `PATH` is unset or automatic detection fails, specify the FFmpeg and FFprobe executables separately.
 
 On Windows:
 

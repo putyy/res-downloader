@@ -15,6 +15,7 @@ type PluginStoreIndex struct {
 type PluginStoreEntry struct {
 	ID            string                  `json:"id,omitempty"`
 	Name          string                  `json:"name"`
+	Logo          string                  `json:"logo,omitempty"` // Base64-encoded PNG from the release tag.
 	Description   string                  `json:"description,omitempty"`
 	Repository    string                  `json:"repository"`
 	Stars         int                     `json:"stars,omitempty"`

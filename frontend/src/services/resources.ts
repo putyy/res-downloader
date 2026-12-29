@@ -37,15 +37,13 @@ export const selectedResourceRoots = (
 
 export const mergeResource = (incoming: appType.ResourceView, current?: appType.ResourceView): appType.ResourceView => {
   const merged = Object.assign({}, current ?? {}, incoming)
-  const children = (incoming.children ?? []).map((child) =>
-    mergeResource(
-      child,
-      current?.children?.find((item) => item.id === child.id),
-    ),
-  )
-  for (const previous of current?.children ?? []) {
-    if (!children.some((child) => child.id === previous.id)) children.push(previous)
-  }
+  const previous = current?.children?.length ? new Map(current.children.map((child) => [child.id, child])) : undefined
+  const children = (incoming.children ?? []).map((child) => {
+    const existing = previous?.get(child.id)
+    previous?.delete(child.id)
+    return mergeResource(child, existing)
+  })
+  if (previous) for (const child of previous.values()) children.push(child)
   merged.children = children
   return merged
 }

@@ -6,7 +6,7 @@
 
 :root {
   color-scheme: light;
-  --app-background: #fafafa;
+  --app-background: #ffffff;
   --app-text: #50545a;
   --app-danger: #bd4055;
   --app-danger-soft: #f9e5e9;
@@ -149,6 +149,11 @@ summary,
   box-shadow:
     inset 0 0 0 1px transparent,
     var(--app-card-shadow);
+}
+
+:root[data-app-theme="light"] .plugin-card {
+  /* Keep the interactive inset border without the outer shadow. */
+  --app-card-shadow: 0 0 transparent;
 }
 
 @media (hover: hover) {

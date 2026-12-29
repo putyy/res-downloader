@@ -3,7 +3,7 @@ package resource
 import (
 	"errors"
 	"fmt"
-	"maps"
+	"reflect"
 	shared "res-downloader/internal/model"
 	"res-downloader/internal/plugin"
 	"time"
@@ -69,7 +69,11 @@ func (r *Resource) publishCandidates(candidates []shared.ResourceCandidate, requ
 		r.catalogMux.Unlock()
 		return nil, err
 	}
-	if r.store != nil && len(plan) > 0 {
+	if len(plan) == 0 {
+		r.catalogMux.Unlock()
+		return plan, nil
+	}
+	if r.store != nil {
 		if err := r.store.UpsertMany(plan); err != nil {
 			if requireDurable {
 				r.catalogMux.Unlock()
@@ -80,56 +84,58 @@ func (r *Resource) publishCandidates(candidates []shared.ResourceCandidate, requ
 			}
 		}
 	}
-	changedIDs := make(map[string]struct{}, len(plan))
 	types := make([]string, 0, len(plan))
 	for _, candidate := range plan {
 		r.saveCandidateLocked(candidate)
-		changedIDs[candidate.ID] = struct{}{}
 		types = append(types, candidate.PrimaryType)
 	}
 	r.registerTypes(types)
-	all := r.catalogCandidatesLocked()
-	rootIDs := resourceRootIDs(all, changedIDs)
-	tree := resourceViewTree(all)
-	updates := make([]shared.ResourceView, 0, len(rootIDs))
-	for _, root := range tree {
-		if _, exists := rootIDs[root.ID]; exists {
-			updates = append(updates, root)
-		}
-	}
+	recordCount, total := len(r.catalog), len(r.catalog)-r.childCount
+	updates := r.publicationViewsLocked(plan)
 	r.catalogMux.Unlock()
+
 	if len(updates) > 0 {
-		r.emitEvent("resourcesBatch", map[string]interface{}{"items": updates, "total": len(tree), "recordCount": len(all)})
+		r.emitEvent("resourcesBatch", map[string]interface{}{"items": updates, "total": total, "recordCount": recordCount})
 	}
 	return plan, nil
+}
+
+type publicationIndex[T any] struct {
+	base  map[string]T
+	batch map[string]T
+}
+
+func (index publicationIndex[T]) get(key string) (T, bool) {
+	if value, ok := index.batch[key]; ok {
+		return value, true
+	}
+	value, ok := index.base[key]
+	return value, ok
 }
 
 // planPublicationLocked builds a private overlay: every candidate in this call
 // sees earlier group merges, but no shared map is mutated before persistence.
 func (r *Resource) planPublicationLocked(candidates []shared.ResourceCandidate, strict bool) ([]shared.ResourceCandidate, error) {
-	byID := make(map[string]shared.ResourceCandidate, len(r.catalog)+len(candidates))
-	byGroup := make(map[string]string, len(r.groupIndex)+len(candidates))
-	byDedupe := make(map[string]string, len(r.dedupeIndex)+len(candidates))
-	maps.Copy(byID, r.catalog)
-	maps.Copy(byGroup, r.groupIndex)
-	maps.Copy(byDedupe, r.dedupeIndex)
+	byID := publicationIndex[shared.ResourceCandidate]{r.catalog, make(map[string]shared.ResourceCandidate, len(candidates))}
+	byGroup := publicationIndex[string]{r.groupIndex, make(map[string]string, len(candidates))}
+	byDedupe := publicationIndex[string]{r.dedupeIndex, make(map[string]string, len(candidates))}
 	ids := make([]string, 0, len(candidates))
-	selected := map[string]bool{}
 	for _, candidate := range candidates {
 		isUpdate := false
 		if candidate.GroupKey != "" {
-			if id := byGroup[resourceGroupIndexKey(candidate.Source.PluginID, candidate.GroupKey)]; id != "" {
-				candidate = plugin.MergeResourceCandidate(byID[id], candidate)
+			if id, _ := byGroup.get(resourceGroupIndexKey(candidate.Source.PluginID, candidate.GroupKey)); id != "" {
+				stored, _ := byID.get(id)
+				candidate = plugin.MergeResourceCandidate(stored, candidate)
 				candidate.ID = id
 				isUpdate = true
 			}
 		}
 		if !isUpdate {
-			if id, exists := byDedupe[candidate.DedupeKey]; exists {
+			if id, exists := byDedupe.get(candidate.DedupeKey); exists {
 				if !strict {
 					continue
 				}
-				stored, ok := byID[id]
+				stored, ok := byID.get(id)
 				if !ok || stored.Source.PluginID != candidate.Source.PluginID {
 					return nil, errors.New("resource deduplication references an unavailable or differently owned resource")
 				}
@@ -148,24 +154,23 @@ func (r *Resource) planPublicationLocked(candidates []shared.ResourceCandidate, 
 			candidate.ID = id
 		}
 		if candidate.ParentID == "" && candidate.ParentGroupKey != "" {
-			candidate.ParentID = byGroup[resourceGroupIndexKey(candidate.Source.PluginID, candidate.ParentGroupKey)]
+			candidate.ParentID, _ = byGroup.get(resourceGroupIndexKey(candidate.Source.PluginID, candidate.ParentGroupKey))
 		}
-		byID[candidate.ID] = candidate
-		byDedupe[candidate.DedupeKey] = candidate.ID
-		if candidate.GroupKey != "" {
-			byGroup[resourceGroupIndexKey(candidate.Source.PluginID, candidate.GroupKey)] = candidate.ID
-		}
-		if !selected[candidate.ID] {
-			selected[candidate.ID] = true
+		if _, selected := byID.batch[candidate.ID]; !selected {
 			ids = append(ids, candidate.ID)
+		}
+		byID.batch[candidate.ID] = candidate
+		byDedupe.batch[candidate.DedupeKey] = candidate.ID
+		if candidate.GroupKey != "" {
+			byGroup.batch[resourceGroupIndexKey(candidate.Source.PluginID, candidate.GroupKey)] = candidate.ID
 		}
 	}
 	// Resolve forward parent references after every ID is known. This makes
 	// publication independent of parent/child input order.
 	for _, id := range ids {
-		candidate := byID[id]
+		candidate := byID.batch[id]
 		if candidate.ParentGroupKey != "" && (strict || candidate.ParentID == "") {
-			candidate.ParentID = byGroup[resourceGroupIndexKey(candidate.Source.PluginID, candidate.ParentGroupKey)]
+			candidate.ParentID, _ = byGroup.get(resourceGroupIndexKey(candidate.Source.PluginID, candidate.ParentGroupKey))
 		}
 		if strict {
 			cloned, err := shared.CloneJSON(candidate)
@@ -177,7 +182,7 @@ func (r *Resource) planPublicationLocked(candidates []shared.ResourceCandidate, 
 				return nil, fmt.Errorf("merged operation resource: %w", err)
 			}
 		}
-		byID[id] = candidate
+		byID.batch[id] = candidate
 	}
 	if strict {
 		if err := validatePublicationParents(ids, byID, byGroup); err != nil {
@@ -186,12 +191,20 @@ func (r *Resource) planPublicationLocked(candidates []shared.ResourceCandidate, 
 	}
 	plan := make([]shared.ResourceCandidate, 0, len(ids))
 	for _, id := range ids {
-		plan = append(plan, byID[id])
+		candidate := byID.batch[id]
+		// Explicit operations always return their final durable IDs, even when
+		// the merge is a no-op. Passive duplicates need no write or event.
+		if !strict && candidate.GroupKey != "" {
+			if old, ok := r.catalog[id]; ok && reflect.DeepEqual(old, candidate) {
+				continue
+			}
+		}
+		plan = append(plan, candidate)
 	}
 	return plan, nil
 }
 
-func validatePublicationParents(ids []string, byID map[string]shared.ResourceCandidate, byGroup map[string]string) error {
+func validatePublicationParents(ids []string, byID publicationIndex[shared.ResourceCandidate], byGroup publicationIndex[string]) error {
 	for _, id := range ids {
 		seen := map[string]bool{}
 		for current := id; current != ""; {
@@ -199,15 +212,15 @@ func validatePublicationParents(ids []string, byID map[string]shared.ResourceCan
 				return errors.New("operation resources contain a parent cycle")
 			}
 			seen[current] = true
-			candidate := byID[current]
+			candidate, _ := byID.get(current)
 			parentID := candidate.ParentID
 			if parentID == "" && candidate.ParentGroupKey != "" {
-				parentID = byGroup[resourceGroupIndexKey(candidate.Source.PluginID, candidate.ParentGroupKey)]
+				parentID, _ = byGroup.get(resourceGroupIndexKey(candidate.Source.PluginID, candidate.ParentGroupKey))
 			}
 			if parentID == "" && candidate.ParentGroupKey == "" {
 				break
 			}
-			parent, exists := byID[parentID]
+			parent, exists := byID.get(parentID)
 			if !exists || parent.Source.PluginID != candidate.Source.PluginID {
 				return errors.New("operation resource parent is missing or owned by another plugin")
 			}
@@ -215,41 +228,4 @@ func validatePublicationParents(ids []string, byID map[string]shared.ResourceCan
 		}
 	}
 	return nil
-}
-
-func resourceRootIDs(candidates []shared.ResourceCandidate, changed map[string]struct{}) map[string]struct{} {
-	byID := make(map[string]shared.ResourceCandidate, len(candidates))
-	byGroup := make(map[string]string, len(candidates))
-	for _, candidate := range candidates {
-		byID[candidate.ID] = candidate
-		if candidate.GroupKey != "" {
-			byGroup[resourceGroupIndexKey(candidate.Source.PluginID, candidate.GroupKey)] = candidate.ID
-		}
-	}
-	roots := make(map[string]struct{}, len(changed))
-	for id := range changed {
-		current := id
-		seen := make(map[string]struct{})
-		for {
-			if _, exists := seen[current]; exists {
-				break
-			}
-			seen[current] = struct{}{}
-			candidate, exists := byID[current]
-			if !exists {
-				break
-			}
-			parentID := candidate.ParentID
-			if parentID == "" && candidate.ParentGroupKey != "" {
-				parentID = byGroup[resourceGroupIndexKey(candidate.Source.PluginID, candidate.ParentGroupKey)]
-			}
-			parent, hasParent := byID[parentID]
-			if parentID == "" || !hasParent || parent.Source.PluginID != candidate.Source.PluginID {
-				break
-			}
-			current = parentID
-		}
-		roots[current] = struct{}{}
-	}
-	return roots
 }

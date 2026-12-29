@@ -135,7 +135,7 @@ func (s *Service) linkDownload(task m.DownloadTaskRecord, completingFinalizer bo
 // DownloadSnapshotBackend exposes host-owned scheduler records without coupling
 // operation storage to the download scheduler. It must return a current snapshot.
 type DownloadSnapshotBackend interface {
-	OperationDownloads() []m.DownloadTaskRecord
+	OperationDownloads(resourceIDs []string) ([]m.DownloadTaskRecord, error)
 }
 
 // reconcileDownloads runs after the terminal execution and its published
@@ -148,7 +148,11 @@ func (s *Service) reconcileDownloads(pluginID string, resources []string) error 
 	if !ok || len(resources) == 0 {
 		return nil
 	}
-	for _, task := range backend.OperationDownloads() {
+	tasks, err := backend.OperationDownloads(resources)
+	if err != nil {
+		return err
+	}
+	for _, task := range tasks {
 		if task.PluginID != pluginID || !slices.Contains(resources, task.ResourceID) {
 			continue
 		}
