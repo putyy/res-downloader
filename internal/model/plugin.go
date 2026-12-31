@@ -357,11 +357,12 @@ type ResourceTrack struct {
 // not inject frontend code; they only describe how the core-backed preview is
 // transported and which MIME/codecs should be passed to the renderer.
 type PreviewSpec struct {
-	Renderer string `json:"renderer"`
-	Mode     string `json:"mode,omitempty"`
-	MIME     string `json:"mime,omitempty"`
-	Codecs   string `json:"codecs,omitempty"`
-	TrackID  string `json:"trackId,omitempty"`
+	Renderer     string `json:"renderer"`
+	Mode         string `json:"mode,omitempty"`
+	MIME         string `json:"mime,omitempty"`
+	Codecs       string `json:"codecs,omitempty"`
+	TrackID      string `json:"trackId,omitempty"`
+	AudioTrackID string `json:"audioTrackId,omitempty"`
 }
 
 type ResourceAction struct {

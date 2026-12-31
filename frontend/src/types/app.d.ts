@@ -200,6 +200,7 @@ export namespace appType {
     mime?: string
     codecs?: string
     trackId?: string
+    audioTrackId?: string
   }
 
   interface ResourceAction {

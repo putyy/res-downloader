@@ -25,12 +25,22 @@
         </template>
 
         <NTabPane name="installed" :tab="t('plugin.installed_tab')" display-directive="show:lazy">
-          <div ref="installedScroll" class="h-full overflow-y-auto [&::-webkit-scrollbar]:hidden">
+          <div ref="installedScroll" class="h-full scroll-pt-16 overflow-y-auto [&::-webkit-scrollbar]:hidden">
+            <div class="app-sticky-toolbar flex flex-wrap items-center gap-3 !pt-1">
+              <NInput
+                v-model:value="installedSearch"
+                class="min-w-0 !max-w-[320px] flex-[1_1_180px]"
+                clearable
+                :placeholder="t('plugin.installed_search')"
+                :input-props="{'aria-label': t('plugin.installed_search')}"
+              />
+              <span v-if="!loading" class="text-xs tabular-nums text-app-muted" role="status">{{ t("plugin.installed_count", {count: filteredPlugins.length}) }}</span>
+            </div>
             <NSpin :show="loading">
-              <NEmpty v-if="!loading && pluginStatuses.length === 0" :description="t('plugin.empty')" />
+              <NEmpty v-if="!loading && !filteredPlugins.length" :description="t(pluginStatuses.length ? 'plugin.installed_no_results' : 'plugin.empty')" class="app-list-empty" />
               <div v-else class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,288px),1fr))] gap-3 [--wails-draggable:no-drag]">
                 <InstalledPluginCard
-                  v-for="plugin in pluginStatuses"
+                  v-for="plugin in filteredPlugins"
                   :key="plugin.manifest.id || plugin.path"
                   :active="activeTab === 'installed'"
                   :plugin="plugin"
@@ -55,21 +65,51 @@
               <span>{{ t("plugin.store_tab") }}</span>
             </NBadge>
           </template>
-          <div ref="storeScroll" class="h-full overflow-y-auto [&::-webkit-scrollbar]:hidden">
-            <div class="mb-3 space-y-3">
-              <NAlert :bordered="false" :show-icon="false">
+          <div ref="storeScroll" class="h-full scroll-pt-16 overflow-y-auto [&::-webkit-scrollbar]:hidden">
+            <div ref="storeNotices" class="space-y-3">
+              <NAlert :bordered="false" type="info" :show-icon="false">
                 {{ t("plugin.store_warning") }}
               </NAlert>
               <NAlert v-if="storeStale" type="warning" :bordered="false" :show-icon="false">
                 {{ t("plugin.store_stale") }}<span v-if="storeWarning">：{{ storeWarning }}</span>
               </NAlert>
-              <div class="flex flex-wrap gap-3">
-                <NInput v-model:value="storeSearch" class="min-w-0 flex-1 basis-64" clearable :placeholder="t('plugin.store_search')" />
-                <NSelect v-model:value="storeSort" class="!w-44 shrink-0" :options="storeSortOptions" :aria-label="t('plugin.store_sort')" />
+            </div>
+            <div class="app-sticky-toolbar flex flex-wrap items-center gap-3">
+              <div class="flex min-w-0 max-w-[372px] flex-[1_1_232px] items-center gap-2">
+                <NInput
+                  v-model:value="storeSearch"
+                  class="min-w-0 !max-w-[320px] flex-1"
+                  clearable
+                  :placeholder="t('plugin.store_search')"
+                  :input-props="{'aria-label': t('plugin.store_search')}"
+                />
+                <NDropdown
+                  trigger="click"
+                  placement="bottom-end"
+                  :value="storeSort"
+                  :options="storeSortOptions"
+                  :render-icon="(option) => (option.key === storeSort ? h(NIcon, {component: Checkmark}) : null)"
+                  @select="storeSort = $event"
+                >
+                  <NButton
+                    secondary
+                    :type="storeSort === 'default' ? 'default' : 'primary'"
+                    class="shrink-0"
+                    :title="storeSortTitle"
+                    :aria-label="storeSortTitle"
+                    aria-haspopup="menu"
+                  >
+                    <template #icon>
+                      <NIcon :component="SwapVerticalOutline" />
+                    </template>
+                  </NButton>
+                </NDropdown>
               </div>
+              <NCheckbox v-if="storeUpdateCount > 0" v-model:checked="updatesOnly">{{ t("plugin.store_updates_only") }}</NCheckbox>
+              <span v-if="!storeLoading" class="text-xs tabular-nums text-app-muted" role="status">{{ t("plugin.store_count", {count: filteredStoreEntries.length}) }}</span>
             </div>
             <NSpin :show="storeLoading">
-              <NEmpty v-if="!storeLoading && filteredStoreEntries.length === 0" :description="t('plugin.store_empty')" />
+              <NEmpty v-if="!storeLoading && filteredStoreEntries.length === 0" :description="t('plugin.store_empty')" class="app-list-empty" />
               <div v-else class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,288px),1fr))] gap-3 [--wails-draggable:no-drag]">
                 <StoreExtensionCard
                   v-for="extension in filteredStoreEntries"
@@ -197,7 +237,9 @@
 </template>
 
 <script lang="ts" setup>
-import {computed, nextTick, onActivated, onMounted, ref} from "vue"
+import {computed, h, nextTick, onActivated, onMounted, ref, watch} from "vue"
+import {NDropdown, NIcon} from "naive-ui"
+import {Checkmark, SwapVerticalOutline} from "@vicons/ionicons5"
 import axios from "axios"
 import {storeToRefs} from "pinia"
 import {usePluginStore} from "@/stores/plugins"
@@ -207,7 +249,7 @@ import appApi from "@/api/app"
 import type {appType} from "@/types/app"
 import InstalledPluginCard from "@/components/plugin/InstalledPluginCard.vue"
 import StoreExtensionCard from "@/components/plugin/StoreExtensionCard.vue"
-import {localizedStoreEntry, storePluginOwner, storePluginVersion} from "@/components/plugin/store"
+import {localizedStoreEntry, storePluginVersion} from "@/components/plugin/store"
 
 const {t, locale} = useI18n()
 const router = useRouter()
@@ -239,6 +281,7 @@ type PluginTab = "installed" | "store"
 const activeTab = ref<PluginTab>("installed")
 const installedScroll = ref<HTMLElement>()
 const storeScroll = ref<HTMLElement>()
+const storeNotices = ref<HTMLElement>()
 const scrollPositions: Record<PluginTab, number> = {installed: 0, store: 0}
 const activeScrollElement = () => (activeTab.value === "installed" ? installedScroll.value : storeScroll.value)
 
@@ -256,14 +299,30 @@ const restoreScrollPosition = async () => {
 onBeforeRouteLeave(saveScrollPosition)
 onActivated(restoreScrollPosition)
 
+const installedSearch = ref("")
 const storeSearch = ref("")
+const updatesOnly = ref(false)
 const storeSort = ref<"default" | "stars" | "publishedAt" | "updatedAt">("default")
+
+watch(storeUpdateCount, (count) => {
+  if (!count) updatesOnly.value = false
+})
+watch(installedSearch, () => {
+  if (installedScroll.value) installedScroll.value.scrollTop = 0
+})
+watch([storeSearch, storeSort, updatesOnly], () => {
+  // Show the first result without moving the sticky search bar as the user types.
+  const element = storeScroll.value
+  if (element) element.scrollTop = Math.min(element.scrollTop, storeNotices.value?.offsetHeight ?? 0)
+})
+
 const storeSortOptions = computed(() => [
-  {value: "default", label: t("plugin.store_sort_default")},
-  {value: "stars", label: t("plugin.store_sort_stars")},
-  {value: "publishedAt", label: t("plugin.store_sort_published")},
-  {value: "updatedAt", label: t("plugin.store_sort_updated")},
+  {key: "default", label: t("plugin.store_sort_default")},
+  {key: "stars", label: t("plugin.store_sort_stars")},
+  {key: "publishedAt", label: t("plugin.store_sort_published")},
+  {key: "updatedAt", label: t("plugin.store_sort_updated")},
 ])
+const storeSortTitle = computed(() => `${t("plugin.store_sort")} · ${storeSortOptions.value.find((option) => option.key === storeSort.value)?.label}`)
 const storeInstallingRepository = ref("")
 const settingsModalVisible = ref(false)
 const selectedPluginID = ref("")
@@ -309,6 +368,17 @@ const localizedPluginName = (manifest: appType.PluginManifest) => localizedPlugi
 
 const localizedPluginDescription = (manifest: appType.PluginManifest) => localizedPluginEntry(manifest).description || ""
 
+const filteredPlugins = computed(() => {
+  const keyword = installedSearch.value.trim().toLocaleLowerCase()
+  if (!keyword) return pluginStatuses.value
+  return pluginStatuses.value.filter(({manifest}) => {
+    const extension = extensionsById.value.get(manifest.id)
+    return [localizedPluginName(manifest), manifest.id, localizedPluginDescription(manifest), manifest.author?.name, extension?.author, extension?.repository].some((value) =>
+      value?.toLocaleLowerCase().includes(keyword),
+    )
+  })
+})
+
 const hasPageInjectionPermission = (manifest: appType.PluginManifest) =>
   (manifest.permissions?.capabilities ?? []).some((capability) => capability === "inject-page-script" || capability === "page-bridge" || capability === "enqueue-download")
 
@@ -351,8 +421,6 @@ const toggleAdvancedSettings = () => {
 
 const openResourceRules = () => router.push({path: "/setting", query: {tab: "resource-rules"}})
 
-const storeExtensionName = (extension: appType.PluginStoreEntry) => localizedStoreEntry(extension, locale.value).name || extension.name
-
 const storeEntryPriority = (extension: appType.PluginStoreEntry) => {
   if (extension.status !== "available" || !extension.id || !extension.release) return 3
   if (storeCanUpdate(extension)) return 0
@@ -369,14 +437,15 @@ const storeEntrySortValue = (extension: appType.PluginStoreEntry) => {
 
 const filteredStoreEntries = computed(() => {
   const keyword = storeSearch.value.trim().toLocaleLowerCase()
-  const entries = keyword
-    ? storeEntries.value.filter((extension) =>
-        [storeExtensionName(extension), extension.description, extension.repository, extension.author, storePluginOwner(extension)].some((value) =>
-          value?.toLocaleLowerCase().includes(keyword),
-        ),
-      )
-    : storeEntries.value
-  return [...entries].sort((left, right) => {
+  const entries = storeEntries.value.filter((extension) => {
+    if (updatesOnly.value && !storeCanUpdate(extension)) return false
+    if (!keyword) return true
+    const localized = localizedStoreEntry(extension, locale.value)
+    return [localized.name, extension.name, extension.id, localized.description, extension.description, extension.repository, extension.author].some((value) =>
+      value?.toLocaleLowerCase().includes(keyword),
+    )
+  })
+  return entries.sort((left, right) => {
     if (storeSort.value !== "default") {
       const leftValue = storeEntrySortValue(left)
       const rightValue = storeEntrySortValue(right)

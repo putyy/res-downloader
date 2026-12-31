@@ -92,6 +92,14 @@ func ValidateCandidate(candidate *shared.ResourceCandidate) error {
 				return fmt.Errorf("resource preview references unknown track %q", candidate.Preview.TrackID)
 			}
 		}
+		if p := candidate.Preview; p.AudioTrackID != "" {
+			if !validIdentifier(p.TrackID) || !validIdentifier(p.AudioTrackID) {
+				return errors.New("paired preview track IDs must be valid download input IDs")
+			}
+			if candidate.PairedPreviewTrack(p.AudioTrackID) == nil {
+				return errors.New("paired video preview requires distinct direct video and audio tracks")
+			}
+		}
 	}
 	shared.NormalizeCandidateState(candidate)
 	if raw, err := json.Marshal(candidate); err != nil || len(raw) > 1024*1024 {

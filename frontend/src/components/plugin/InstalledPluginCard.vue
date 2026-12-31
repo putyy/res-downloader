@@ -24,7 +24,7 @@
     <template #actions>
       <NTooltip v-if="isDetector || hasSettings">
         <template #trigger>
-          <NButton quaternary circle size="small" :aria-label="settingsLabel" @click="isDetector ? emit('resourceRules') : emit('configure', plugin.manifest.id)">
+          <NButton secondary circle size="small" :aria-label="settingsLabel" @click="isDetector ? emit('resourceRules') : emit('configure', plugin.manifest.id)">
             <template #icon>
               <NIcon><SettingsOutline /></NIcon>
             </template>
@@ -37,10 +37,10 @@
           <NTooltip placement="bottom">
             <template #trigger>
               <NButton
-                quaternary
+                secondary
                 circle
                 size="small"
-                class="hover:!text-app-danger"
+                class="app-danger-action"
                 :aria-label="t('plugin.uninstall')"
                 :loading="uninstallingId === plugin.manifest.id"
                 :disabled="uninstallingId !== ''"

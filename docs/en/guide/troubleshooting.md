@@ -207,6 +207,12 @@ If the template looks correct but the error persists, provide the full error, op
 
 The app first generates a name from the filename template, removing incompatible characters and shortening long names. If the operating system still rejects it, the final file placement step uses `resource-<short-id>.<extension>` to preserve the downloaded and processed data. The actual saved path is shown in the download center. If both placement attempts fail, temporary output remains in `.res-downloader-work` inside the current save directory. Remove it by deleting the failed task, clearing finished tasks, or using **Clear cache and restart**. To investigate why the original name was rejected, provide sanitized logs.
 
+## Preview separate video and audio tracks
+
+Update the app and the relevant plugin, then capture the item again. If the plugin supports paired playback, click **Preview** to play video and audio together without first merging them with FFmpeg. If prompted, click **Play with sound**.
+
+If the audio fails to load, the video continues without sound. Try capturing the item again to refresh the links. Merging the two tracks into one file during download still requires [FFmpeg](settings.md#media-processing).
+
 ## Live recording does not work
 
 Install FFmpeg, then click **Detect FFmpeg** under **Setting → Media Processing** and confirm that both FFmpeg and FFprobe show **Available**.

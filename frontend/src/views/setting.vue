@@ -9,7 +9,14 @@
       pane-class="h-full overflow-y-auto [&::-webkit-scrollbar]:hidden"
     >
       <NTabPane name="basic" :tab="t('setting.basic_setting')">
-        <NForm :model="formValue" size="medium" label-placement="left" label-width="auto" require-mark-placement="right-hanging" class="w-[700px] [--wails-draggable:no-drag]">
+        <NForm
+          :model="formValue"
+          size="medium"
+          label-placement="left"
+          label-width="auto"
+          require-mark-placement="right-hanging"
+          class="w-full max-w-[700px] [--wails-draggable:no-drag]"
+        >
           <NFormItem
             :label="t('setting.save_dir')"
             path="SaveDirectory"
@@ -118,20 +125,20 @@
         <AppearanceSettings />
       </NTabPane>
 
-      <NTabPane name="resource-rules" :tab="t('setting.capture_rules')" class="[--wails-draggable:no-drag]">
-        <div class="w-[900px] space-y-3">
+      <NTabPane name="resource-rules" :tab="t('setting.capture_rules')" class="scroll-pt-16 [--wails-draggable:no-drag]">
+        <div class="w-full max-w-[900px]">
           <NAlert :bordered="false" type="info" :show-icon="false">
             {{ t("setting.capture_rules_tip") }}
           </NAlert>
-          <NSpace>
+          <NSpace class="app-sticky-toolbar">
             <NButton type="primary" secondary @click="saveCaptureRules">{{ t("setting.capture_rules_save") }}</NButton>
             <NButton secondary @click="resetCaptureRules">{{ t("setting.capture_rules_reset") }}</NButton>
           </NSpace>
           <NDynamicInput v-model:value="captureRules" :on-create="createCaptureRule">
             <template #default="{value, index}">
-              <NCard :bordered="false" size="small" class="mb-3 w-full">
+              <NCard :bordered="false" size="small" class="mb-3 min-w-0 w-full">
                 <template #header>
-                  <div class="grid grid-cols-[1fr_1fr_120px_auto] gap-2 items-center">
+                  <div class="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_120px_auto] gap-2 items-center">
                     <NInput v-model:value="value.id" :placeholder="t('setting.capture_rule_id')" />
                     <NInput v-model:value="value.name" :placeholder="t('setting.capture_rule_name')" />
                     <NInputNumber v-model:value="value.priority" :placeholder="t('setting.capture_rule_priority')" />
@@ -160,7 +167,7 @@
                         <div class="text-xs text-app-muted mb-1">HTTP Status</div>
                         <NSelect v-model:value="value.match.status" multiple tag :options="httpStatusOptions" />
                       </div>
-                      <div class="grid grid-cols-2 gap-2">
+                      <div class="col-span-full grid grid-cols-2 gap-2 lg:col-span-1">
                         <NInputNumber v-model:value="value.match.minSize" :min="0" :placeholder="t('setting.capture_min_size')" />
                         <NInputNumber v-model:value="value.match.maxSize" :min="0" :placeholder="t('setting.capture_max_size')" />
                       </div>
@@ -169,7 +176,7 @@
                     <div class="mt-4 mb-1 text-xs font-medium text-app-heading">
                       {{ t("setting.capture_output") }}
                     </div>
-                    <div class="grid grid-cols-3 gap-2">
+                    <div class="grid grid-cols-2 gap-2 lg:grid-cols-3">
                       <NInput v-model:value="value.resource.kind" :placeholder="t('setting.capture_kind')" />
                       <NInput v-model:value="value.resource.role" :placeholder="t('setting.capture_role')" />
                       <NInput v-model:value="value.resource.extension" placeholder=".mp4" />
@@ -201,7 +208,14 @@
       </NTabPane>
 
       <NTabPane name="advanced" :tab="t('setting.advanced_setting')">
-        <NForm :model="formValue" size="medium" label-placement="left" label-width="auto" require-mark-placement="right-hanging" class="w-[700px] [--wails-draggable:no-drag]">
+        <NForm
+          :model="formValue"
+          size="medium"
+          label-placement="left"
+          label-width="auto"
+          require-mark-placement="right-hanging"
+          class="w-full max-w-[700px] [--wails-draggable:no-drag]"
+        >
           <NFormItem label="Host" path="Host" :validation-status="hostValidationFeedback === '' ? undefined : 'error'" :feedback="hostValidationFeedback">
             <NInput v-model:value="formValue.Host" placeholder="127.0.0.1" />
             <NTooltip trigger="hover">

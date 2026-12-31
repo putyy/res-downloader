@@ -28,12 +28,8 @@
     <template #summary>
       <div class="flex flex-wrap items-center gap-1.5">
         <NTag v-if="updateAvailable" size="small" :bordered="false" type="warning">{{ t("plugin.store_update_available") }}</NTag>
-        <NTag v-if="extension.status === 'available'" size="small" :bordered="false">
-          <template v-if="updateAvailable && installedVersion"> v{{ installedVersion }} → v{{ version }} </template>
-          <template v-else>v{{ version }}</template>
-        </NTag>
-        <NTag v-else size="small" :bordered="false" type="warning">{{ t("plugin.store_unavailable") }}</NTag>
-        <span v-if="extension.license" class="text-xs text-app-muted">{{ extension.license }}</span>
+        <NTag v-if="extension.status !== 'available'" size="small" :bordered="false" type="warning">{{ t("plugin.store_unavailable") }}</NTag>
+        <span v-if="metadata" class="min-w-0 text-xs text-app-muted">{{ metadata }}</span>
       </div>
       <NAlert v-if="extension.statusMessage" :type="extension.status === 'available' ? 'info' : 'warning'">
         {{ extension.statusMessage }}
@@ -77,7 +73,12 @@ const {t, locale} = useI18n()
 
 const localizedEntry = computed(() => localizedStoreEntry(props.extension, locale.value))
 const name = computed(() => localizedEntry.value.name || props.extension.name)
-const version = computed(() => storePluginVersion(props.extension))
+const metadata = computed(() => {
+  const version = storePluginVersion(props.extension)
+  if (props.extension.status !== "available" || !version) return props.extension.license
+  const release = props.updateAvailable && props.installedVersion ? `v${props.installedVersion} → v${version}` : `v${version}`
+  return [release, props.extension.license].filter(Boolean).join(" · ")
+})
 const description = computed(() => localizedEntry.value.description || props.extension.description || "")
 const updatedTime = computed(() => {
   const timestamp = Date.parse(props.extension.updatedAt ?? "")

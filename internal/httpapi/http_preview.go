@@ -22,7 +22,8 @@ func (h *Server) preview(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	resourceID := r.URL.Query().Get("id")
+	query := r.URL.Query()
+	resourceID := query.Get("id")
 	if resourceID == "" {
 		http.Error(w, "Missing resource id", http.StatusBadRequest)
 		return
@@ -31,14 +32,17 @@ func (h *Server) preview(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Resource service is not ready", http.StatusServiceUnavailable)
 		return
 	}
-	realURL := ""
-	var plan shared.DownloadPlan
+	trackID := query.Get("trackId")
+	if query.Has("trackId") && (trackID == "" || len(query["trackId"]) != 1) {
+		http.Error(w, "Invalid preview track", http.StatusBadRequest)
+		return
+	}
 	candidate, exists := h.resources.Candidate(resourceID)
 	if !exists {
 		http.Error(w, "Resource not found", http.StatusNotFound)
 		return
 	}
-	if candidate.Preview == nil || !containsString(candidate.Capabilities, shared.ResourceCapabilityPreview) {
+	if !previewTrackAllowed(candidate, trackID) {
 		http.Error(w, "Resource does not support preview", http.StatusUnprocessableEntity)
 		return
 	}
@@ -55,35 +59,54 @@ func (h *Server) preview(w http.ResponseWriter, r *http.Request) {
 		}
 		candidate = refreshed
 		_ = h.resources.SaveCandidate(candidate)
+		if !previewTrackAllowed(candidate, trackID) {
+			http.Error(w, "Refreshed resource does not support this preview", http.StatusUnprocessableEntity)
+			return
+		}
 	}
-	resolved, err := h.plugins.CreateDownloadPlan(r.Context(), candidate, shared.DownloadOptions{})
-	if err != nil {
-		http.Error(w, "Failed to resolve preview: "+err.Error(), http.StatusBadGateway)
-		return
-	}
-	plan = resolved
-	var previewProcessors []shared.DownloadStep
-	var previewHeaders map[string]string
-	if len(plan.Inputs) > 0 {
-		input, found := selectPreviewInput(candidate, plan)
+	var input shared.DownloadInput
+	var hls bool
+	if candidate.Preview.AudioTrackID != "" {
+		if trackID == "" {
+			trackID = candidate.Preview.TrackID
+		}
+		resolved, err := h.plugins.ResolvePairedPreviewInput(r.Context(), candidate, trackID)
+		if err != nil {
+			http.Error(w, "Failed to resolve preview: "+err.Error(), http.StatusBadGateway)
+			return
+		}
+		input = resolved
+		// The catalog's Preview pointer may be shared with concurrent video
+		// requests. Describe only this response without modifying the resource.
+		track := candidate.PairedPreviewTrack(trackID)
+		if trackID == candidate.Preview.AudioTrackID || candidate.Preview.MIME == "" {
+			candidate.Preview = &shared.PreviewSpec{Renderer: track.Role, TrackID: track.ID, MIME: track.MIME, Codecs: track.Codecs}
+		}
+	} else {
+		plan, err := h.plugins.CreateDownloadPlan(r.Context(), candidate, shared.DownloadOptions{})
+		if err != nil {
+			http.Error(w, "Failed to resolve preview: "+err.Error(), http.StatusBadGateway)
+			return
+		}
+		var found bool
+		input, found = selectPreviewInput(candidate, plan)
 		if !found {
 			http.Error(w, "Preview track is not a direct download input", http.StatusUnprocessableEntity)
 			return
 		}
-		realURL = input.URL
-		previewHeaders = input.Headers
-		previewProcessors = append(previewProcessors, input.Processors...)
-		previewProcessors = append(previewProcessors, plan.Output.Processors...)
-		if input.Executor == "capture-file" {
-			h.serveCapturePreview(w, r, candidate, input, previewProcessors)
-			return
-		}
+		input.Processors = append(input.Processors, plan.Output.Processors...)
+		hls = isHLSPreview(candidate, plan)
+	}
+	realURL, previewHeaders, previewProcessors := input.URL, input.Headers, input.Processors
+	if input.Executor == "capture-file" {
+		h.serveCapturePreview(w, r, candidate, input, previewProcessors)
+		return
 	}
 	if realURL == "" {
 		http.Error(w, "Resource has no directly previewable input", http.StatusUnprocessableEntity)
 		return
 	}
-	if len(previewProcessors) == 0 && isHLSPreview(candidate, plan) {
+	if len(previewProcessors) == 0 && hls {
 		h.serveHLSPreview(w, r, hlsPreviewTarget{
 			URL: realURL, Headers: cloneStringMap(previewHeaders), ExpiresAt: time.Now().Add(hlsPreviewTTL),
 		}, true)
@@ -180,6 +203,19 @@ func (h *Server) preview(w http.ResponseWriter, r *http.Request) {
 	if _, err = io.Copy(w, resp.Body); err != nil {
 		return
 	}
+}
+
+func previewTrackAllowed(candidate shared.ResourceCandidate, id string) bool {
+	if candidate.Preview == nil || !containsString(candidate.Capabilities, shared.ResourceCapabilityPreview) {
+		return false
+	}
+	if candidate.Preview.AudioTrackID != "" {
+		if id == "" {
+			id = candidate.Preview.TrackID
+		}
+		return candidate.PairedPreviewTrack(id) != nil
+	}
+	return id == "" || id == candidate.Preview.TrackID
 }
 
 func selectPreviewInput(candidate shared.ResourceCandidate, plan shared.DownloadPlan) (shared.DownloadInput, bool) {

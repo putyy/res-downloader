@@ -3,6 +3,7 @@ package plugin
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	shared "res-downloader/internal/model"
@@ -249,6 +250,32 @@ func (m *PluginManager) ResolveFileAction(resource shared.ResourceCandidate, act
 }
 
 func (m *PluginManager) CreateDownloadPlan(ctx context.Context, resource shared.ResourceCandidate, options shared.DownloadOptions) (shared.DownloadPlan, error) {
+	return m.resolvePlan(ctx, resource, options, "")
+}
+
+// ResolvePairedPreviewInput resolves the same video/audio selection for both
+// requests. Only a direct input is returned: preview never executes the mux.
+func (m *PluginManager) ResolvePairedPreviewInput(ctx context.Context, resource shared.ResourceCandidate, trackID string) (shared.DownloadInput, error) {
+	if !slices.Contains(resource.Capabilities, shared.ResourceCapabilityPreview) || resource.PairedPreviewTrack(trackID) == nil {
+		return shared.DownloadInput{}, errors.New("unknown paired preview track")
+	}
+	options := shared.DownloadOptions{SelectedTrackIDs: []string{resource.Preview.TrackID, resource.Preview.AudioTrackID}}
+	plan, err := m.resolvePlan(ctx, resource, options, trackID)
+	if err != nil {
+		return shared.DownloadInput{}, err
+	}
+	for _, input := range plan.Inputs {
+		if input.ID == trackID && (input.Executor == "http-file" || input.Executor == "capture-file") {
+			if plan.Output.Input == input.ID {
+				input.Processors = append(input.Processors, plan.Output.Processors...)
+			}
+			return input, nil
+		}
+	}
+	return shared.DownloadInput{}, errors.New("paired preview track is not a direct download input")
+}
+
+func (m *PluginManager) resolvePlan(ctx context.Context, resource shared.ResourceCandidate, options shared.DownloadOptions, previewTrackID string) (shared.DownloadPlan, error) {
 	m.mu.RLock()
 	registered := append([]managedPlugin(nil), m.plugins...)
 	m.mu.RUnlock()
@@ -281,11 +308,15 @@ func (m *PluginManager) CreateDownloadPlan(ctx context.Context, resource shared.
 			if err := m.bindDownloadPlanProcessors(manifest.ID, &plan); err != nil {
 				return shared.DownloadPlan{}, err
 			}
-			if err := validateMediaPlanPermissions(m.media, manifest, plan); err != nil {
+			if err := validateMediaPlanPermissions(m.media, manifest, plan, previewTrackID == ""); err != nil {
 				return shared.DownloadPlan{}, err
 			}
 			return plan, validateDownloadPlan(plan)
 		}
+	}
+	if previewTrackID != "" {
+		// The default file plan needs exactly one output.
+		options.SelectedTrackIDs = []string{previewTrackID}
 	}
 	plan := fallbackDownloadPlan(resource, options)
 	if ownerManifest == nil {
@@ -297,7 +328,7 @@ func (m *PluginManager) CreateDownloadPlan(ctx context.Context, resource shared.
 	if err := m.bindDownloadPlanProcessors(resource.Source.PluginID, &plan); err != nil {
 		return shared.DownloadPlan{}, err
 	}
-	if err := validateMediaPlanPermissions(m.media, *ownerManifest, plan); err != nil {
+	if err := validateMediaPlanPermissions(m.media, *ownerManifest, plan, previewTrackID == ""); err != nil {
 		return shared.DownloadPlan{}, err
 	}
 	return plan, validateDownloadPlan(plan)

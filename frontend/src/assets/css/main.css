@@ -170,8 +170,34 @@ summary,
   background-color: var(--app-accent-soft) !important;
 }
 
+.app-sticky-toolbar {
+  @apply sticky top-0 z-10 bg-app-background py-3;
+  --wails-draggable: no-drag;
+}
+
+.app-list-empty.n-empty {
+  @apply py-16;
+}
+
+.app-list-empty .n-empty__description {
+  @apply text-app-muted;
+}
+
+button.app-danger-action {
+  @apply text-app-muted;
+}
+
+button.app-danger-action:enabled:is(:hover, :focus-visible, :active) {
+  @apply bg-app-danger-soft text-app-danger;
+}
+
 .resource-table.n-data-table {
   @apply overflow-hidden bg-app-surface shadow-app-card;
+}
+
+.resource-table .resource-filter-active,
+.resource-table .n-data-table-filter--active .n-base-icon {
+  @apply rounded bg-app-accent-soft text-app-accent ring-2 ring-app-accent-soft;
 }
 
 .resource-table .n-data-table-tr.resource-row--checked .n-data-table-td {

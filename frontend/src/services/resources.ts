@@ -81,12 +81,13 @@ export const primaryURL = (row: appType.ResourceView): string => {
   return ""
 }
 
-export const resourcePreviewURL = (row: appType.ResourceView): string => {
+export const resourcePreviewURL = (row: appType.ResourceView, trackId?: string): string => {
   // Media uses the existing HTTP gateway so native players can request ranges.
   // Keep the startup address even while edited settings await an app restart.
   if (!window.$previewBaseUrl) throw new Error("Preview HTTP service is not ready")
   const query = new URLSearchParams()
   if (row.id) query.set("id", row.id)
+  if (trackId) query.set("trackId", trackId)
   if (window.$apiToken) query.set("access_token", window.$apiToken)
   return window.$previewBaseUrl + "/api/preview?" + query.toString()
 }

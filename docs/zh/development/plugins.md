@@ -443,14 +443,23 @@ api.emit({
     headers: {Referer: observation.request.url},
     // 只影响写入 resources.db/tasks.db 的副本，本次会话仍可下载和预览。
     nonPersistentHeaders: ["Cookie"]
+  }, {
+    id: "audio-main",
+    role: "audio",
+    executor: "http-file",
+    url: payload.audioUrl,
+    mime: "audio/mp4",
+    extension: ".m4a",
+    headers: {Referer: observation.request.url}
   }],
-  requiredTracks: ["video"],
+  requiredTracks: ["video", "audio"],
   capabilities: ["download", "preview", "open", "copy"],
   preview: {
     renderer: "video",
     mode: "proxy",
     mime: "video/mp4",
-    trackId: "video-1080p"
+    trackId: "video-1080p",
+    audioTrackId: "audio-main"
   },
   metadata: {
     "example.assetId": payload.id,
@@ -471,7 +480,7 @@ api.emit({
 - `tracks`：需要分别下载的轨道。`id` 在当前资源内唯一，`role` 表示视频、音频等用途，`executor` 默认为 `http-file`。
 - `requiredTracks`：资源进入 `ready` 状态所需的角色；缺少任一角色时为 `partial`，前端不会开放下载。
 - `capabilities`：决定界面上可用的操作按钮，当前通用值为 `download`、`preview`、`open`、`copy`。
-- `preview`：选择受信任的前端渲染器以及用于预览的轨道。插件不能注入前端代码。
+- `preview`：选择受信任的前端渲染器和预览轨道。音视频分离时可声明[分轨预览](#分轨预览)。插件不能注入前端代码。
 - `coverUrl`：可选封面地址；不要把大段 Base64 图片直接放入资源。
 - `technical`：可选 MIME、容器、编码和时长信息，用于展示或命名。
 - `lifecycle.expiresAt`：可选的毫秒时间戳，表示链接预计过期时间。
@@ -503,9 +512,19 @@ metadata: {
 
 `preview.renderer` 支持 `image`、`audio`、`video`、`pdf` 和 `text`。不同资源的预览方式如下：
 
-- **需要 WASM 处理的资源**：预览请求只传应用中的资源 ID。后端根据 `trackId` 选择输入，再执行该输入和输出上声明的 WASM 处理器，因此也能预览需要解密的资源。
+- **需要 WASM 处理的资源**：后端执行预览轨道对应的输入处理器。单轨预览还会执行输出处理器。分轨预览仅在 `output.input` 直接指向当前轨道时执行输出处理器。
 - **普通图片**：没有处理器时，优先由 WebView 直接加载，避免部分图片 CDN 拒绝 Go 发起的 TLS 连接。加载失败后，改由后端携带抓取时的请求头请求图片。
 - **HLS**：主清单、媒体清单、分片、初始化段和 AES 密钥的地址会转换为带短期令牌的本地地址。后端使用轨道的请求头转发请求，源站无需额外配置 CORS。预览接口只能访问这些已登记的地址，不能作为任意 URL 的代理。
+
+### 分轨预览
+
+视频和音频来自同一作品的两个独立文件时，声明 `preview` 能力并将 `preview.renderer` 设为 `"video"`。如上例，`preview.trackId` 指向角色为 `video` 的视频轨，`preview.audioTrackId` 指向角色为 `audio` 的音轨。两个 ID 必须不同。若视频文件已包含声音，省略 `audioTrackId` 即可沿用单轨预览。
+
+宿主在合并前校验每次上报。声明分轨预览时，同一次上报的 `tracks` 必须包含两个轨道的 ID 和角色。分批取得地址时，可先用 `{id: "audio-main", role: "audio"}` 占位，再用相同的 `groupKey` 和轨道 ID 补齐地址。占位轨道本身无法播放。
+
+分轨预览时，宿主将两个 ID 一起传给 `createDownloadPlan` 的 `input.options.selectedTrackIds`。返回的[下载计划](#下载计划)应保留 `video-1080p` 和 `audio-main` 作为可直接读取的 `inputs`，使用 `http-file` 或 `capture-file`。预览 ID 不能指向合并步骤的输出。下载时使用 `builtin.media.mux` 合并仍需 `media.basic` 权限和 FFmpeg。完整示例见 `examples/plugins/split-preview/`。
+
+应用通过 `/api/preview?id=RESOURCE_ID` 访问预览。省略 `trackId` 时返回主轨。分轨播放器分别附加 `&trackId=video-1080p` 和 `&trackId=audio-main`，只能请求该资源声明的预览轨道。原生播放器同步播放两轨，无需预先合并。音轨加载失败时，仍可无声预览画面。
 
 ### 增量聚合和关联
 

@@ -208,7 +208,7 @@ func validateDownloadPlan(plan shared.DownloadPlan) error {
 	return nil
 }
 
-func validateMediaPlanPermissions(media *mediaEngine, manifest shared.PluginManifest, plan shared.DownloadPlan) error {
+func validateMediaPlanPermissions(media *mediaEngine, manifest shared.PluginManifest, plan shared.DownloadPlan, checkFFmpeg bool) error {
 	usesFFmpeg := false
 	for _, input := range plan.Inputs {
 		if input.Executor == "ffmpeg-hls" && !manifest.Permissions.Has("media.ffmpeg.network") {
@@ -232,7 +232,7 @@ func validateMediaPlanPermissions(media *mediaEngine, manifest shared.PluginMani
 			}
 		}
 	}
-	if usesFFmpeg && (media == nil || !media.SatisfiesFFmpeg(manifest.Requires.FFmpeg)) {
+	if checkFFmpeg && usesFFmpeg && (media == nil || !media.SatisfiesFFmpeg(manifest.Requires.FFmpeg)) {
 		return fmt.Errorf("plugin requires FFmpeg %s; configure a compatible executable in Settings", manifest.Requires.FFmpeg)
 	}
 	return nil

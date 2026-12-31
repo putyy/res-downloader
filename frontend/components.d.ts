@@ -14,6 +14,7 @@ declare module 'vue' {
     Action: typeof import('./src/components/Action.vue')['default']
     ActionDesc: typeof import('./src/components/ActionDesc.vue')['default']
     AppearanceSettings: typeof import('./src/components/settings/AppearanceSettings.vue')['default']
+    CaptureTypeFilter: typeof import('./src/components/resource/CaptureTypeFilter.vue')['default']
     CertificateSettings: typeof import('./src/components/settings/CertificateSettings.vue')['default']
     CertificateSetupGuide: typeof import('./src/components/settings/CertificateSetupGuide.vue')['default']
     Footer: typeof import('./src/components/Footer.vue')['default']

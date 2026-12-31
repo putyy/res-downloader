@@ -248,7 +248,10 @@ interface PreviewSpec {
   mode?: 'proxy' | 'direct' | string
   mime?: string
   codecs?: string
+  /** Main preview track. For paired playback, use the ID of the video input. */
   trackId?: string
+  /** With renderer 'video', pair a distinct audio track from the same resource. Both IDs must be direct download plan inputs. */
+  audioTrackId?: string
 }
 
 interface ResourceAction {

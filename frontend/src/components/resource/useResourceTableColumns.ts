@@ -15,7 +15,7 @@ import OperationStatus from "./OperationStatus.vue"
 
 interface ResourceColumnOptions {
   t: (key: string, values?: Record<string, unknown>) => string
-  classify: Ref<any[]>
+  classify: Ref<{value: string; label: string}[]>
   pluginResourceKinds: Ref<appType.ResourceKindDefinition[]>
   resourceKindLabel: (definition: appType.ResourceKindDefinition) => string
   checkedRowKeys: Ref<DataTableRowKey[]>
@@ -70,7 +70,7 @@ export const useResourceTableColumns = (options: ResourceColumnOptions) => {
       width: 80,
       maxWidth: 80,
       align: "center",
-      filterOptions: Array.from(options.classify.value).slice(1),
+      filterOptions: options.classify.value,
       filterMultiple: true,
       // Keep the filter menu; the page applies collection-aware matching once.
       filter: true,
@@ -78,7 +78,7 @@ export const useResourceTableColumns = (options: ResourceColumnOptions) => {
       render: (row: appType.ResourceView) => {
         const item = options.classify.value.find((item) => item.value === row.primaryType)
         const definition = options.pluginResourceKinds.value.find((item) => item.id === row.kind)
-        const label = definition ? options.resourceKindLabel(definition) : item ? item.label : row.primaryType || row.kind
+        const label = definition ? options.resourceKindLabel(definition) : item?.label || row.primaryType || row.kind || ""
         return h(ResourceTypeCell, {
           label,
           primaryType: row.primaryType,
@@ -279,7 +279,7 @@ const searchTitle = (title: string, value: Ref<string>, placeholder: string) =>
             NIcon,
             {
               size: "18",
-              class: `ml-1 cursor-pointer ${value.value ? "text-app-accent" : "text-app-muted"}`,
+              class: `ml-1.5 mr-1 shrink-0 cursor-pointer ${value.value ? "resource-filter-active" : "text-app-muted"}`,
               onClick: (event: MouseEvent) => event.stopPropagation(),
             },
             h(SearchOutline),

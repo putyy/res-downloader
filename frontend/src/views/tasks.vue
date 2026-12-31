@@ -25,10 +25,14 @@
               <NButton secondary :type="batchMode ? 'primary' : 'default'" @click="toggleBatchMode">
                 {{ batchMode ? t("tasks.finish_batch") : t("tasks.batch_manage") }}
               </NButton>
-              <NButton secondary :loading="loading" @click="loadTasks">{{ t("tasks.refresh") }}</NButton>
+              <NButton secondary :loading="loading" :title="t('tasks.refresh')" :aria-label="t('tasks.refresh')" @click="loadTasks">
+                <template #icon>
+                  <NIcon :component="RefreshOutline" />
+                </template>
+              </NButton>
               <NPopconfirm :disabled="finishedCount === 0" @positive-click="clearFinished">
                 <template #trigger>
-                  <NButton secondary type="error" :disabled="finishedCount === 0" :loading="clearing">
+                  <NButton secondary class="app-danger-action" :disabled="finishedCount === 0" :loading="clearing">
                     {{ t("tasks.clear_finished") }}
                   </NButton>
                 </template>
@@ -80,7 +84,7 @@
             </NPopconfirm>
             <NPopconfirm :disabled="batchAction !== null || eligibleCount('delete') === 0" @positive-click="runBatchAction('delete')">
               <template #trigger>
-                <NButton size="small" secondary type="error" :disabled="batchAction !== null || eligibleCount('delete') === 0" :loading="batchAction === 'delete'">
+                <NButton size="small" secondary class="app-danger-action" :disabled="batchAction !== null || eligibleCount('delete') === 0" :loading="batchAction === 'delete'">
                   {{ t("tasks.batch_delete", {count: eligibleCount("delete")}) }}
                 </NButton>
               </template>
@@ -95,13 +99,13 @@
 
       <div ref="scroller" class="min-h-0 flex-1 overflow-y-auto pt-1 [&::-webkit-scrollbar]:hidden" @scroll.passive="loadMore">
         <NSpin :show="loading || (loadingDetails && visibleTasks.length === 0)">
-          <NEmpty v-if="!loading && filteredTasks.length === 0" :description="t('tasks.empty')" class="py-16" />
+          <NEmpty v-if="!loading && filteredTasks.length === 0" :description="emptyDescription" class="app-list-empty" />
           <div v-else class="space-y-4 [--wails-draggable:no-drag]">
             <TaskListItem
               v-for="task in visibleTasks"
               :key="task.id"
               :task="task"
-              :now="task.recording && isActiveTask(task) ? now : 0"
+              :now="needsClock(task) ? now : 0"
               :selectable="batchMode"
               :selected="selection.has(task.id)"
               @select="selectTask"
@@ -128,6 +132,7 @@
 import {computed, onActivated, onDeactivated, onMounted, onUnmounted, ref, watch} from "vue"
 import {useRoute, useRouter} from "vue-router"
 import {useI18n} from "vue-i18n"
+import {RefreshOutline} from "@vicons/ionicons5"
 import appApi from "@/api/app"
 import type {appType} from "@/types/app"
 import {useDownloadStore} from "@/stores/download"
@@ -150,6 +155,10 @@ const activeCount = computed(() => tasks.value.filter(isActiveTask).length)
 const completedCount = computed(() => tasks.value.filter((task) => task.state === "completed").length)
 const incompleteCount = computed(() => tasks.value.filter((task) => ["failed", "cancelled", "interrupted"].includes(task.state)).length)
 const finishedCount = computed(() => tasks.value.filter(canDeleteTask).length)
+const emptyDescription = computed(() => {
+  if (route.query.taskId) return t("tasks.empty_linked")
+  return activeTab.value === "all" ? t("tasks.empty") : t(`tasks.empty_${activeTab.value}`)
+})
 const filteredTasks = computed(() => {
   const taskId = String(route.query.taskId || "")
   if (taskId) return tasks.value.filter((task) => task.id === taskId)
@@ -289,10 +298,10 @@ const showError = (error: any) => {
   window.$message?.error(t("tasks.operation_failed", {message}), {duration: 5000})
 }
 
-const now = ref(Date.now())
+const now = ref(0)
 const pageActive = ref(false)
 const windowVisible = ref(!document.hidden)
-let recordingTimer: ReturnType<typeof setInterval> | undefined
+let progressTimer: ReturnType<typeof setInterval> | undefined
 const pageSize = 100
 const displayLimit = ref(pageSize)
 const scroller = ref<HTMLElement>()
@@ -332,13 +341,14 @@ const loadMore = () => {
   if (el.scrollHeight - el.scrollTop - el.clientHeight < 400) displayLimit.value += pageSize
 }
 
-const trackRecordingTime = computed(() => pageActive.value && windowVisible.value && visibleTasks.value.some((task) => task.recording && isActiveTask(task)))
-watch(trackRecordingTime, (enabled) => {
-  if (recordingTimer !== undefined) clearInterval(recordingTimer)
-  recordingTimer = undefined
+const needsClock = (task: appType.DownloadTaskRecord) => (task.recording && isActiveTask(task)) || (task.state === "downloading" && !(task.itemCount ?? task.items?.length))
+const trackProgress = computed(() => pageActive.value && windowVisible.value && visibleTasks.value.some(needsClock))
+watch(trackProgress, (enabled) => {
+  if (progressTimer !== undefined) clearInterval(progressTimer)
+  progressTimer = undefined
+  now.value = enabled ? Date.now() : 0
   if (enabled) {
-    now.value = Date.now()
-    recordingTimer = setInterval(() => {
+    progressTimer = setInterval(() => {
       now.value = Date.now()
     }, 1000)
   }
@@ -359,7 +369,7 @@ onMounted(() => {
 })
 onUnmounted(() => {
   document.removeEventListener("visibilitychange", updateVisibility)
-  if (recordingTimer !== undefined) clearInterval(recordingTimer)
+  if (progressTimer !== undefined) clearInterval(progressTimer)
 })
 
 watch([activeTab, () => route.query.taskId], () => {

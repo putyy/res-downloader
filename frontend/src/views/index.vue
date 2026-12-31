@@ -3,7 +3,7 @@
     <NAlert v-if="route.query.resourceId" type="info" class="mb-3 [--wails-draggable:no-drag]"
       >{{ t("operations.linked_filter") }} · {{ route.query.resourceId }} <NButton text @click="router.replace('/index')">{{ t("operations.clear_filter") }}</NButton></NAlert
     >
-    <div class="pb-2 z-40 [--wails-draggable:drag]" id="header">
+    <div class="pb-2 z-40 [--wails-draggable:drag]">
       <NSpace>
         <NButton v-if="isProxy" type="success" color="#236747" text-color="#ffffff" @click.stop="close" class="[--wails-draggable:no-drag]">
           <span aria-hidden="true" class="mr-1.5 inline-block h-1.5 w-1.5 rounded-full bg-red-600 ring-1 ring-white/80 motion-safe:animate-pulse"></span>
@@ -12,24 +12,15 @@
         <NButton v-else tertiary type="tertiary" @click.stop="open" class="[--wails-draggable:no-drag]">
           {{ t("index.open_grab") }}{{ resourceTotal > 0 ? `&nbsp;${t("index.total_resources", {count: resourceTotal})}` : "" }}
         </NButton>
-        <NSelect
-          class="min-w-[100px] [--wails-draggable:no-drag]"
-          :placeholder="t('index.grab_type')"
-          :value="resourcesType"
-          multiple
-          clearable
-          :max-tag-count="3"
-          :options="captureTypeOptions"
-          @update:value="updateResourceTypes"
-        ></NSelect>
+        <CaptureTypeFilter v-model:value="resourcesType" :options="classify" />
         <NButtonGroup class="[--wails-draggable:no-drag]">
-          <NButton v-if="rememberChoice" tertiary type="error" @click.stop="clear" class="[--wails-draggable:no-drag]">
+          <NButton v-if="rememberChoice" tertiary class="app-danger-action" @click.stop="clear">
             <template #icon>
               <n-icon>
                 <TrashOutline />
               </n-icon>
             </template>
-            {{ t("index.clear_list") }}
+            {{ clearListLabel }}
           </NButton>
           <n-popconfirm
             v-else
@@ -42,21 +33,21 @@
             :show-icon="false"
           >
             <template #trigger>
-              <NButton tertiary type="error" class="[--wails-draggable:no-drag]">
+              <NButton tertiary class="app-danger-action">
                 <template #icon>
                   <n-icon>
                     <TrashOutline />
                   </n-icon>
                 </template>
-                {{ t("index.clear_list") }}
+                {{ clearListLabel }}
               </NButton>
             </template>
             <div>
-              <div class="flex flex-row items-center text-red-700 my-2 text-base">
+              <div class="flex flex-row items-center text-app-danger my-2 text-base">
                 <n-icon>
                   <TrashOutline />
                 </n-icon>
-                <p class="ml-1">{{ t("index.clear_list_tip") }}</p>
+                <p class="ml-1">{{ clearListTip }}</p>
               </div>
               <NCheckbox v-model:checked="rememberChoiceTmp">
                 <span class="text-app-muted">{{ t("index.remember_clear_choice") }}</span>
@@ -64,13 +55,13 @@
             </div>
           </n-popconfirm>
 
-          <NButton tertiary type="primary" @click.stop="batchDown">
+          <NButton tertiary type="primary" :disabled="checkedRowKeysValue.length === 0" @click.stop="batchDown">
             <template #icon>
               <n-icon>
                 <DownloadOutline />
               </n-icon>
             </template>
-            {{ t("index.batch_download") }}
+            {{ checkedRowKeysValue.length ? t("index.batch_download_selected", {count: checkedRowKeysValue.length}) : t("index.batch_download") }}
           </NButton>
           <NButton tertiary type="info">
             <NPopover placement="bottom" trigger="hover">
@@ -116,12 +107,18 @@
             </NPopover>
           </NButton>
         </NButtonGroup>
+        <NButton v-if="hasTableFilters" tertiary type="primary" @click="clearTableFilters">
+          <template #icon>
+            <NIcon :component="CloseOutline" />
+          </template>
+          {{ t("index.clear_filters") }}
+        </NButton>
         <NButton v-if="nextResourceOffset > 0" secondary :loading="loadingMoreResources" @click="loadMoreResources">
           {{ t("index.load_more", {loaded: data.length, total: resourceTotal}) }}
         </NButton>
       </NSpace>
     </div>
-    <div class="min-h-0 flex-1">
+    <div ref="tableContainer" class="min-h-0 flex-1">
       <NDataTable
         class="resource-table [--wails-draggable:no-drag]"
         :columns="columns"
@@ -144,10 +141,7 @@
         @update:filters="updateFilters"
       />
     </div>
-    <div
-      class="text-app-muted [&_span]:transition-colors [&_span]:duration-[160ms] [&_span]:ease-[ease] [&_span:hover]:text-app-accent flex items-center justify-center"
-      id="bottom"
-    >
+    <div class="text-app-muted [&_span]:transition-colors [&_span]:duration-[160ms] [&_span]:ease-[ease] [&_span:hover]:text-app-accent flex items-center justify-center">
       <span class="cursor-pointer px-2 py-1 [--wails-draggable:no-drag]" @click="void Browser.OpenURL(certUrl)">{{ t("footer.cert_download") }}</span>
       <span class="cursor-pointer px-2 py-1 [--wails-draggable:no-drag]" @click="openDocumentation('home')">{{ t("footer.documentation") }}</span>
       <span class="cursor-pointer px-2 py-1 [--wails-draggable:no-drag]" @click="void Browser.OpenURL('https://github.com/putyy/res-downloader')">{{
@@ -181,6 +175,7 @@ import {openDocumentation} from "@/services/documentation"
 import operationsApi, {OperationAPIError} from "@/api/operations"
 import {executionActive, operationErrorMessage, operationPageUnavailableMessage} from "@/services/operations"
 import type {OperationDefinition, OperationExecution, OperationSession} from "@/types/operations"
+import CaptureTypeFilter from "@/components/resource/CaptureTypeFilter.vue"
 import OperationPagePicker from "@/components/resource/OperationPagePicker.vue"
 import {useRouter, useRoute} from "vue-router"
 import {useResourceTableColumns} from "@/components/resource/useResourceTableColumns"
@@ -287,6 +282,7 @@ const filteredData = computed(() => {
 
 const store = useIndexStore()
 const certificateStore = useCertificateStore()
+const tableContainer = ref<HTMLDivElement>()
 const tableHeight = ref(800)
 const resourcesType = ref<string[]>(["all"])
 const pluginResourceKinds = ref<appType.ResourceKindDefinition[]>([])
@@ -329,10 +325,13 @@ const dwStatus = computed<any>(() => {
 
 const descriptionSearchValue = ref("")
 const urlSearchValue = ref("")
+const hasTableFilters = computed(() => filterKinds.value.length > 0 || !!descriptionSearchValue.value || !!urlSearchValue.value)
 const rememberChoice = ref(false)
 const rememberChoiceTmp = ref(false)
 
 const checkedRowKeysValue = ref<DataTableRowKey[]>([])
+const clearListLabel = computed(() => (checkedRowKeysValue.value.length ? t("index.delete_selected", {count: checkedRowKeysValue.value.length}) : t("index.clear_list")))
+const clearListTip = computed(() => (checkedRowKeysValue.value.length ? t("index.delete_selected_tip", {count: checkedRowKeysValue.value.length}) : t("index.clear_list_tip")))
 const expandedRowKeys = ref<DataTableRowKey[]>([])
 const showPreviewRow = ref(false)
 const previewRow = ref<appType.ResourceView>()
@@ -397,7 +396,6 @@ const updateExecutionPolling = () => {
     void refreshExecutions()
   }
 }
-const handleWindowResize = () => resetTableHeight()
 
 let pluginMetadataGeneration = 0
 let pluginMetadataAttemptedAt = 0
@@ -433,10 +431,11 @@ onDeactivated(stopExecutionPolling)
 onMounted(() => {
   document.addEventListener("visibilitychange", updateExecutionPolling)
   updateExecutionPolling()
-  try {
-    window.addEventListener("resize", handleWindowResize)
-  } catch (e) {
-    window.$message?.error(JSON.stringify(e), {duration: 5000})
+  // The toolbar can wrap as filters and selection counts appear.
+  if (tableContainer.value) {
+    const observer = new ResizeObserver(resetTableHeight)
+    observer.observe(tableContainer.value)
+    disposers.push(() => observer.disconnect())
   }
 
   restoreResourceTypes()
@@ -523,7 +522,6 @@ onUnmounted(() => {
   pluginMetadataGeneration++
   stopExecutionPolling()
   document.removeEventListener("visibilitychange", updateExecutionPolling)
-  window.removeEventListener("resize", handleWindowResize)
   disposers.splice(0).forEach((dispose) => dispose())
   resourceWarning?.destroy()
 })
@@ -728,20 +726,13 @@ const removeResources = (ids: string[]) => {
 }
 
 const resetTableHeight = () => {
-  try {
-    const headerHeight = document.getElementById("header")?.offsetHeight || 0
-    const bottomHeight = document.getElementById("bottom")?.offsetHeight || 0
-    // @ts-ignore
-    const theadHeight = document.getElementsByClassName("n-data-table-thead")[0]?.offsetHeight || 0
-    const height = document.documentElement.clientHeight || window.innerHeight
-    tableHeight.value = height - headerHeight - bottomHeight - theadHeight - 20
-  } catch (e) {
-    console.log(e)
-  }
+  const container = tableContainer.value
+  if (!container?.clientHeight) return
+  const headerHeight = container.querySelector<HTMLElement>(".n-data-table-thead")?.offsetHeight ?? 0
+  tableHeight.value = Math.max(0, container.clientHeight - headerHeight)
 }
 
-const resourceTypeOptions = computed(() => {
-  const allOption = {value: "all", label: t("index.all")}
+const classify = computed(() => {
   const primaryOptions = [
     {value: "video", label: t("index.video")},
     {value: "audio", label: t("index.audio")},
@@ -758,31 +749,8 @@ const resourceTypeOptions = computed(() => {
     seen.add(definition.id)
     return [{value: definition.id, label: localizedResourceKindName(definition)}]
   })
-  return {
-    classify: [allOption, ...primaryOptions, ...detailedOptions],
-    capture: [
-      allOption,
-      {
-        type: "group",
-        key: "primary-types",
-        label: t("index.primary_types"),
-        children: primaryOptions,
-      },
-      ...(detailedOptions.length > 0
-        ? [
-            {
-              type: "group",
-              key: "detailed-types",
-              label: t("index.detailed_types"),
-              children: detailedOptions,
-            },
-          ]
-        : []),
-    ],
-  }
+  return [...primaryOptions, ...detailedOptions]
 })
-const classify = computed(() => resourceTypeOptions.value.classify)
-const captureTypeOptions = computed(() => resourceTypeOptions.value.capture)
 
 const restoreResourceTypes = () => {
   const cached = localStorage.getItem("resource-kind-filter")
@@ -799,24 +767,10 @@ const restoreResourceTypes = () => {
 }
 
 const removeUnavailableResourceTypes = () => {
-  const available = new Set(classify.value.map((option) => option.value))
+  const available = new Set(["all", ...classify.value.map((option) => option.value)])
   const next = resourcesType.value.filter((value) => available.has(value))
   if (next.length === resourcesType.value.length) return
   resourcesType.value = next.length > 0 ? next : ["all"]
-}
-
-const updateResourceTypes = (values: string[]) => {
-  const unique = Array.from(new Set(values))
-  if (unique.includes("all")) {
-    if (!resourcesType.value.includes("all")) {
-      resourcesType.value = ["all"]
-      return
-    }
-    const specific = unique.filter((value) => value !== "all")
-    resourcesType.value = specific.length > 0 ? specific : ["all"]
-    return
-  }
-  resourcesType.value = unique.length > 0 ? unique : ["all"]
 }
 
 const localizedResourceKindName = (definition: appType.ResourceKindDefinition) => {
@@ -1021,6 +975,12 @@ const handleCheck = (rowKeys: DataTableRowKey[]) => {
 
 function updateFilters(filters: DataTableFilterState) {
   filterKinds.value = (filters.primaryType as string[] | null) ?? []
+}
+
+function clearTableFilters() {
+  filterKinds.value = []
+  descriptionSearchValue.value = ""
+  urlSearchValue.value = ""
 }
 
 const selectedResources = (predicate?: (item: appType.ResourceView) => boolean) => selectedResourceRoots(data.value, new Set(checkedRowKeysValue.value.map(String)), predicate)

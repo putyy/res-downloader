@@ -443,14 +443,23 @@ api.emit({
     headers: {Referer: observation.request.url},
     // Only affects persisted copies in resources.db/tasks.db; this session can still download and preview.
     nonPersistentHeaders: ["Cookie"]
+  }, {
+    id: "audio-main",
+    role: "audio",
+    executor: "http-file",
+    url: payload.audioUrl,
+    mime: "audio/mp4",
+    extension: ".m4a",
+    headers: {Referer: observation.request.url}
   }],
-  requiredTracks: ["video"],
+  requiredTracks: ["video", "audio"],
   capabilities: ["download", "preview", "open", "copy"],
   preview: {
     renderer: "video",
     mode: "proxy",
     mime: "video/mp4",
-    trackId: "video-1080p"
+    trackId: "video-1080p",
+    audioTrackId: "audio-main"
   },
   metadata: {
     "example.assetId": payload.id,
@@ -471,7 +480,7 @@ Resource fields:
 - `tracks`: tracks to download separately. Each `id` is unique within the resource, `role` identifies its purpose such as video or audio, and `executor` defaults to `http-file`.
 - `requiredTracks`: roles required for `ready` status. If any is missing, the resource is `partial` and cannot be downloaded from the UI.
 - `capabilities`: determines which action buttons are available. Current generic values are `download`, `preview`, `open`, and `copy`.
-- `preview`: selects a trusted frontend renderer and the track to preview. Plugins cannot inject frontend code.
+- `preview`: selects a trusted frontend renderer and the tracks to preview. See [Previewing separate video and audio tracks](#previewing-separate-video-and-audio-tracks). Plugins cannot inject frontend code.
 - `coverUrl`: an optional cover URL. Do not put large Base64 images into resources.
 - `technical`: optional MIME, container, codec, and duration information for display or naming.
 - `lifecycle.expiresAt`: an optional millisecond timestamp for the expected URL expiration time.
@@ -503,9 +512,19 @@ A collection parent should use `media.collection`, a stable `groupKey`, and the 
 
 `preview.renderer` supports `image`, `audio`, `video`, `pdf`, and `text`. Preview behavior depends on the resource:
 
-- **Resources requiring WASM processing**: the preview request supplies only the app's resource ID. The backend selects the input using `trackId` and runs the WASM processors declared on that input and the output, allowing resources that need decryption to be previewed.
+- **Resources requiring WASM processing**: the backend runs the input processors for the requested track. Single-track previews also run output processors. Paired previews run output processors only if `output.input` points directly to the requested track.
 - **Ordinary images**: without processors, the WebView loads them directly first, avoiding image CDNs that reject Go TLS connections. If that fails, the backend requests the image using the captured headers.
 - **HLS**: master playlists, media playlists, segments, initialization segments, and AES key addresses are converted to local addresses with short-lived tokens. The backend forwards requests with the track's headers, so the source site needs no additional CORS configuration. The preview endpoint can access only these registered addresses; it is not an arbitrary-URL proxy.
+
+### Previewing separate video and audio tracks
+
+When video and audio come from separate files for the same item, declare the `preview` capability and set `preview.renderer` to `"video"`. In the example above, `preview.trackId` selects the track with role `video` and `preview.audioTrackId` selects the track with role `audio`. The IDs must be distinct. If the video already includes sound, omit `audioTrackId` to keep single-track playback.
+
+The host validates each report before merging it. A report that declares paired playback must include both track IDs and roles in its own `tracks` array. If URLs arrive separately, use a placeholder such as `{id: "audio-main", role: "audio"}`, then supply the URL with the same `groupKey` and track ID. The placeholder alone cannot play.
+
+For paired playback, the host passes both IDs to `createDownloadPlan` in `input.options.selectedTrackIds`. In the returned [download plan](#download-plans), keep `video-1080p` and `audio-main` as directly readable `inputs` using `http-file` or `capture-file`. Preview IDs cannot reference the output of a mux step. Merging tracks with `builtin.media.mux` during download still requires the `media.basic` permission and FFmpeg. See `examples/plugins/split-preview/` for a complete example.
+
+The preview endpoint `/api/preview?id=RESOURCE_ID` returns the main track by default. For paired playback, the app adds `&trackId=video-1080p` and `&trackId=audio-main` to separate requests. Only declared preview tracks on that resource are available. The native player synchronizes both tracks without merging them first. If the audio fails to load, the video can still play without sound.
 
 ### Incremental aggregation and correlation
 

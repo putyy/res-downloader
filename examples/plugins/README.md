@@ -4,6 +4,7 @@
 
 - `declarative-basic`：声明式 JSON/YAML 资源提取。
 - `javascript-basic`：JavaScript observation、设置和下载计划。
+- `split-preview`：用两条独立的音视频轨道同步预览，下载时再合并为 MP4。
 - `operations`：业务就绪、搜索分页、详情、有限批量、资源解析与 UTF-8 文本产物。
 - `wasm-xor`：插件自带 WASM 下载处理器及其 WAT 源码。
 - `x`：较完整的真实站点示例，展示复杂 JSON 遍历、多清晰度资源、设置和多个离线 fixture。

@@ -21,13 +21,15 @@
       <DownloadOutline />
     </n-icon>
 
-    <n-icon
-      size="28"
-      class="text-app-danger bg-app-danger-soft transition-[color,background-color,transform] duration-[160ms] ease-[ease] hover:scale-105 rounded-full flex items-center justify-center p-1.5 cursor-pointer"
+    <button
+      type="button"
+      class="app-danger-action bg-app-surface-muted focus-visible:outline-app-danger flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition-[color,background-color,transform] duration-[160ms] ease-[ease] hover:scale-105"
+      :title="t('index.delete_row')"
+      :aria-label="t('index.delete_row')"
       @click="action('delete')"
     >
-      <TrashOutline />
-    </n-icon>
+      <NIcon size="16" :component="TrashOutline" />
+    </button>
 
     <NPopover placement="bottom" trigger="hover">
       <template #trigger>

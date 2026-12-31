@@ -7,6 +7,7 @@
     :title="t('index.preview')"
     display-directive="show"
     :on-after-enter="onAfterEnter"
+    :on-before-leave="cleanupVideoPlayback"
     :on-after-leave="onAfterLeave"
   >
     <div class="flex flex-col justify-center items-center gap-3 w-full h-[80vh] overflow-auto">
@@ -16,17 +17,33 @@
       <iframe v-else-if="renderer === 'pdf'" :src="previewURL()" class="w-full h-full border-0" sandbox="allow-same-origin" />
       <pre v-else-if="renderer === 'text'" class="w-full h-full whitespace-pre-wrap break-words overflow-auto p-3">{{ textContent }}</pre>
       <video v-else class="w-full h-full min-h-0 bg-black" ref="videoPlayer" controls playsinline preload="auto"></video>
+      <div v-if="pairedState && !previewError" class="flex w-full shrink-0 items-center justify-end gap-3 text-sm">
+        <NAlert v-if="pairedState === 'unavailable'" type="warning" :show-icon="false" class="w-full">{{ t("index.preview_audio_unavailable") }}</NAlert>
+        <NButton v-else-if="pairedState === 'blocked'" type="primary" secondary size="small" @click="pairedAudio?.enable()">{{ t("index.preview_audio_enable") }}</NButton>
+        <template v-else>
+          <span v-if="pairedState === 'buffering'" class="mr-auto text-app-muted" role="status">{{ t("index.preview_audio_buffering") }}</span>
+          <!-- Native controls can omit volume when the video file has no embedded audio. -->
+          <NButton quaternary circle size="small" :aria-label="t(isMuted ? 'index.preview_unmute' : 'index.preview_mute')" @click="toggleMute">
+            <NIcon size="18"><VolumeMuteOutline v-if="isMuted" /><VolumeHighOutline v-else /></NIcon>
+          </NButton>
+          <NSlider class="max-w-32" :aria-label="t('index.preview_volume')" :value="isMuted ? 0 : volumePercent" @update:value="setVolume" />
+          <span class="w-10 text-right tabular-nums text-app-muted">{{ isMuted ? 0 : volumePercent }}%</span>
+        </template>
+      </div>
     </div>
   </NModal>
 </template>
 
 <script setup lang="ts">
-import {computed, onUnmounted, ref} from "vue"
+import {computed, onBeforeUnmount, ref} from "vue"
+import {NSlider} from "naive-ui"
+import {VolumeHighOutline, VolumeMuteOutline} from "@vicons/ionicons5"
 import mpegts from "mpegts.js"
 import Hls, {ErrorTypes} from "hls.js"
 import axios from "axios"
 import {useI18n} from "vue-i18n"
 import {resourcePreviewURL} from "@/services/resources"
+import {pairPreviewAudio, type PreviewAudioState} from "./resource/previewAudio"
 
 const {t} = useI18n()
 const videoPlayer = ref<HTMLVideoElement | null>(null)
@@ -34,6 +51,10 @@ const audioPlayer = ref<HTMLAudioElement | null>(null)
 const textContent = ref("")
 const imageContentURL = ref("")
 const previewError = ref("")
+const pairedState = ref<PreviewAudioState>()
+const volumePercent = ref(100)
+const isMuted = ref(false)
+let pairedAudio: ReturnType<typeof pairPreviewAudio> | undefined
 let mpegtsPlayer: mpegts.Player | null = null
 let hlsPlayer: Hls | null = null
 let hlsMediaRecoveryAttempted = false
@@ -64,6 +85,8 @@ const isHLS = computed(
 const changeShow = (value: boolean) => emits("update:showModal", value)
 
 const onAfterEnter = () => {
+  if (!props.showModal) return
+  stopPairedAudio()
   previewError.value = ""
   if (renderer.value === "image") {
     loadImagePreview()
@@ -88,6 +111,11 @@ const onAfterEnter = () => {
     return
   }
   if (renderer.value !== "video") return
+  // A resource can retain a playlist alongside a pair of direct file inputs.
+  if (props.previewRow?.preview?.audioTrackId) {
+    playNativeVideo()
+    return
+  }
   if (previewMIME.value.includes("flv") || props.previewRow?.preview?.mode === "flv") {
     playFlvStream()
     return
@@ -100,7 +128,7 @@ const onAfterEnter = () => {
 }
 
 const onAfterLeave = () => {
-  cleanupVideoPlayback()
+  if (props.showModal) return
   if (audioPlayer.value) {
     audioPlayer.value.pause()
     audioPlayer.value.removeAttribute("src")
@@ -264,9 +292,39 @@ const playNativeVideo = () => {
       message: code ? `MEDIA_ERR_${code}` : "media",
     })
   }
-  videoPlayer.value.src = previewURL()
+  const {trackId, audioTrackId} = props.previewRow?.preview || {}
+  videoPlayer.value.src = resourcePreviewURL(props.previewRow, audioTrackId ? trackId : undefined)
   videoPlayer.value.load()
+  if (audioTrackId) {
+    const audio = new Audio()
+    pairedState.value = "ready"
+    pairedAudio = pairPreviewAudio(
+      videoPlayer.value,
+      audio,
+      (state) => (pairedState.value = state),
+      (volume, muted) => {
+        volumePercent.value = Math.round(volume * 100)
+        isMuted.value = muted || volume === 0
+      },
+    )
+    audio.preload = "auto"
+    audio.src = resourcePreviewURL(props.previewRow, audioTrackId)
+  }
   playMedia(videoPlayer.value)
+}
+
+const toggleMute = () => {
+  const video = videoPlayer.value
+  if (!video) return
+  if (!video.volume) video.volume = 1
+  video.muted = !isMuted.value
+}
+
+const setVolume = (percent: number) => {
+  const video = videoPlayer.value
+  if (!video) return
+  video.volume = percent / 100
+  video.muted = percent === 0
 }
 
 const playMedia = (media: HTMLMediaElement) => {
@@ -280,7 +338,15 @@ const playMedia = (media: HTMLMediaElement) => {
   })
 }
 
+const stopPairedAudio = () => {
+  pairedAudio?.dispose()
+  pairedAudio = undefined
+  pairedState.value = undefined
+}
+
+// A quick reopen can cancel the leave transition. Release both tracks before it starts.
 const cleanupVideoPlayback = () => {
+  stopPairedAudio()
   if (hlsPlayer) {
     hlsPlayer.destroy()
     hlsPlayer = null
@@ -299,7 +365,7 @@ const cleanupVideoPlayback = () => {
   }
 }
 
-onUnmounted(() => {
+onBeforeUnmount(() => {
   cleanupVideoPlayback()
   resetImagePreview()
 })

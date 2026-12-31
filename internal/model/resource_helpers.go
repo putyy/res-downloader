@@ -30,6 +30,38 @@ func PrimaryResourceTrack(tracks []ResourceTrack) *ResourceTrack {
 	return nil
 }
 
+// PairedPreviewTrack resolves only the explicitly declared video/audio pair.
+// An incremental candidate may not yet have both URLs. The resolved plan must
+// supply a usable direct input before the host serves either track.
+func (candidate ResourceCandidate) PairedPreviewTrack(id string) *ResourceTrack {
+	p := candidate.Preview
+	if p == nil || p.Renderer != "video" || p.TrackID == "" || p.AudioTrackID == "" || p.TrackID == p.AudioTrackID {
+		return nil
+	}
+	var video, audio *ResourceTrack
+	for i := range candidate.Tracks {
+		track := &candidate.Tracks[i]
+		if track.Executor != "" && track.Executor != "http-file" && track.Executor != "capture-file" {
+			continue
+		}
+		if track.ID == p.TrackID && track.Role == "video" {
+			video = track
+		}
+		if track.ID == p.AudioTrackID && track.Role == "audio" {
+			audio = track
+		}
+	}
+	if video != nil && audio != nil {
+		switch id {
+		case video.ID:
+			return video
+		case audio.ID:
+			return audio
+		}
+	}
+	return nil
+}
+
 func NormalizeCandidateState(candidate *ResourceCandidate) {
 	available := make(map[string]bool, len(candidate.Tracks))
 	for _, track := range candidate.Tracks {
