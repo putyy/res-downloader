@@ -1,46 +1,69 @@
 <template>
-  <NConfigProvider class="h-full" :theme="theme" :locale="uiLocale">
+  <NConfigProvider class="h-full" :theme="activeTheme.naiveTheme" :theme-overrides="activeTheme.overrides" :locale="uiLocale">
     <NaiveProvider>
-      <RouterView/>
+      <StartupScreen v-if="store.startupState !== 'ready'" />
+      <template v-else>
+        <RouterView />
+        <CertificateSetupGuide />
+      </template>
     </NaiveProvider>
-    <NGlobalStyle/>
-    <NModalProvider/>
+    <NGlobalStyle />
+    <NModalProvider />
   </NConfigProvider>
 </template>
 
 <script setup lang="ts">
-import NaiveProvider from '@/components/NaiveProvider.vue'
-import {darkTheme, lightTheme, zhCN, enUS} from 'naive-ui'
+import NaiveProvider from "@/components/NaiveProvider.vue"
+import {enUS, zhCN} from "naive-ui"
 import {useIndexStore} from "@/stores"
-import {computed, onMounted} from "vue"
+import {computed, watch} from "vue"
+import {Window} from "@wailsio/runtime"
 import {useEventStore} from "@/stores/event"
 import type {appType} from "@/types/app"
-import {useI18n} from 'vue-i18n'
+import {useI18n} from "vue-i18n"
+import {resolveAppTheme} from "@/themes"
+import CertificateSetupGuide from "@/components/settings/CertificateSetupGuide.vue"
+import StartupScreen from "@/components/StartupScreen.vue"
+import {revealStartupWindow} from "@/services/startupWindow"
 
 const store = useIndexStore()
 const eventStore = useEventStore()
 const {locale} = useI18n()
 
-const theme = computed(() => {
-  if (store.globalConfig.Theme === "darkTheme") {
-    document.documentElement.classList.add('dark');
-    return darkTheme
-  }
-  document.documentElement.classList.remove('dark');
-  return lightTheme
+const activeTheme = computed(() => {
+  const {Theme, ThemeColors} = store.globalConfig
+  return resolveAppTheme(Theme, ThemeColors[Theme])
 })
 
-const uiLocale = computed(() => {
-  locale.value = store.globalConfig.Locale
-  if (store.globalConfig.Locale === "zh") {
-    return zhCN
-  }
-  return enUS
-})
+watch(
+  activeTheme,
+  (theme) => {
+    document.documentElement.classList.toggle("dark", theme.dark)
+    document.documentElement.dataset.appTheme = theme.id
+    Object.entries(theme.cssVars).forEach(([name, value]) => {
+      document.documentElement.style.setProperty(name, value)
+    })
+    const background = Number.parseInt(theme.preview.background.slice(1), 16)
+    void Window.SetBackgroundColour((background >> 16) & 255, (background >> 8) & 255, background & 255, 255)
+  },
+  {immediate: true},
+)
 
-onMounted(async () => {
-  await store.init()
+watch(
+  () => store.globalConfig.Locale,
+  (value) => {
+    locale.value = value
+    document.documentElement.lang = value === "zh" ? "zh-CN" : "en"
+  },
+  {immediate: true},
+)
 
+const uiLocale = computed(() => (store.globalConfig.Locale === "zh" ? zhCN : enUS))
+
+let eventsInitialized = false
+const initializeEvents = () => {
+  if (eventsInitialized) return
+  eventsInitialized = true
   eventStore.init()
   eventStore.addHandle({
     type: "message",
@@ -53,7 +76,23 @@ onMounted(async () => {
           window.$message?.success(res.message)
           break
       }
-    }
+    },
   })
-})
+}
+
+watch(
+  () => store.startupState,
+  (state) => {
+    if (state === "ready") initializeEvents()
+  },
+  {immediate: true},
+)
+
+watch(
+  () => store.startupState,
+  (state) => {
+    if (state === "ready" || state === "failed") void revealStartupWindow()
+  },
+  {flush: "post"},
+)
 </script>

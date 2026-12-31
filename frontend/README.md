@@ -1,23 +1,35 @@
-# Vue 3 + TypeScript + Vite
+# 前端开发
 
-This template should help get you started developing with Vue 3 and TypeScript in Vite. The template uses Vue
-3 `<script setup>` SFCs, check out
-the [script setup docs](https://v3.vuejs.org/api/sfc-script-setup.html#sfc-script-setup) to learn more.
+Vue 3 + TypeScript + Vite，UI 使用 Naive UI，样式使用 Tailwind CSS。
 
-## Recommended IDE Setup
+## 常用命令
 
-- [VS Code](https://code.visualstudio.com/) + [Volar](https://marketplace.visualstudio.com/items?itemName=Vue.volar)
+在 `frontend` 目录执行：
 
-## Type Support For `.vue` Imports in TS
+```bash
+npm ci
+npm run dev
+npm run check
+npm run build
+npm run preview
+npm run format
+npm run format:check
+```
 
-Since TypeScript cannot handle type information for `.vue` imports, they are shimmed to be a generic Vue component type
-by default. In most cases this is fine if you don't really care about component prop types outside of templates.
-However, if you wish to get actual prop types in `.vue` imports (for example to get props validation when using
-manual `h(...)` calls), you can enable Volar's Take Over mode by following these steps:
+桌面联调从仓库根目录运行 `wails3 task dev`。Go 绑定可用 `wails3 generate bindings -ts ./...` 更新。
 
-1. Run `Extensions: Show Built-in Extensions` from VS Code's command palette, look
-   for `TypeScript and JavaScript Language Features`, then right click and select `Disable (Workspace)`. By default,
-   Take Over mode will enable itself if the default TypeScript extension is disabled.
-2. Reload the VS Code window by running `Developer: Reload Window` from the command palette.
+## 目录说明
 
-You can learn more about Take Over mode [here](https://github.com/johnsoncodehk/volar/discussions/471).
+```text
+src/
+├── api/          HTTP API 封装
+├── components/   界面组件
+├── locales/      中英文界面文案
+├── router/       页面路由
+├── services/     业务逻辑
+├── stores/       Pinia 状态
+├── types/        前端协议类型
+└── views/        页面
+```
+
+`bindings/` 由 Wails v3 生成，请勿手动修改。界面文案需同步维护中英文。

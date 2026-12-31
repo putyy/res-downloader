@@ -1,725 +1,989 @@
 <template>
   <div class="h-full flex flex-col px-5 pt-5 overflow-y-auto [&::-webkit-scrollbar]:hidden">
-    <div class="pb-2 z-40" id="header">
+    <NAlert v-if="route.query.resourceId" type="info" class="mb-3 [--wails-draggable:no-drag]"
+      >{{ t("operations.linked_filter") }} · {{ route.query.resourceId }} <NButton text @click="router.replace('/index')">{{ t("operations.clear_filter") }}</NButton></NAlert
+    >
+    <div class="pb-2 z-40 [--wails-draggable:drag]">
       <NSpace>
-        <NButton v-if="isProxy" secondary type="primary" @click.stop="close" style="--wails-draggable:no-drag">
-          <span class="inline-block w-1.5 h-1.5 bg-red-600 rounded-full mr-1 animate-pulse"></span>
-          {{ t("index.close_grab") }}{{ data.length > 0 ? `&nbsp;${t('index.total_resources', {count: data.length})}` : '' }}
+        <NButton v-if="isProxy" type="success" color="#236747" text-color="#ffffff" @click.stop="close" class="[--wails-draggable:no-drag]">
+          <span aria-hidden="true" class="mr-1.5 inline-block h-1.5 w-1.5 rounded-full bg-red-600 ring-1 ring-white/80 motion-safe:animate-pulse"></span>
+          {{ t("index.close_grab") }}{{ resourceTotal > 0 ? `&nbsp;${t("index.total_resources", {count: resourceTotal})}` : "" }}
         </NButton>
-        <NButton v-else tertiary type="tertiary" @click.stop="open" style="--wails-draggable:no-drag">
-          {{ t("index.open_grab") }}{{ data.length > 0 ? `&nbsp;${t('index.total_resources', {count: data.length})}` : '' }}
+        <NButton v-else tertiary type="tertiary" @click.stop="open" class="[--wails-draggable:no-drag]">
+          {{ t("index.open_grab") }}{{ resourceTotal > 0 ? `&nbsp;${t("index.total_resources", {count: resourceTotal})}` : "" }}
         </NButton>
-        <NSelect style="min-width: 100px;--wails-draggable:no-drag" :placeholder="t('index.grab_type')" v-model:value="resourcesType" multiple clearable
-                 :max-tag-count="3" :options="classify"></NSelect>
-        <NButtonGroup style="--wails-draggable:no-drag">
-
-          <NButton v-if="rememberChoice" tertiary type="error" @click.stop="clear" style="--wails-draggable:no-drag">
+        <CaptureTypeFilter v-model:value="resourcesType" :options="classify" />
+        <NButtonGroup class="[--wails-draggable:no-drag]">
+          <NButton v-if="rememberChoice" tertiary class="app-danger-action" @click.stop="clear">
             <template #icon>
               <n-icon>
-                <TrashOutline/>
+                <TrashOutline />
               </n-icon>
             </template>
-            {{ t("index.clear_list") }}
+            {{ clearListLabel }}
           </NButton>
           <n-popconfirm
-              v-else
-              @positive-click="()=>{rememberChoice=rememberChoiceTmp;clear()}"
-              :show-icon="false"
+            v-else
+            @positive-click="
+              () => {
+                rememberChoice = rememberChoiceTmp
+                clear()
+              }
+            "
+            :show-icon="false"
           >
             <template #trigger>
-              <NButton tertiary type="error" style="--wails-draggable:no-drag">
+              <NButton tertiary class="app-danger-action">
                 <template #icon>
                   <n-icon>
-                    <TrashOutline/>
+                    <TrashOutline />
                   </n-icon>
                 </template>
-                {{ t("index.clear_list") }}
+                {{ clearListLabel }}
               </NButton>
             </template>
             <div>
-              <div class="flex flex-row items-center text-red-700 my-2 text-base">
+              <div class="flex flex-row items-center text-app-danger my-2 text-base">
                 <n-icon>
-                  <TrashOutline/>
+                  <TrashOutline />
                 </n-icon>
-                <p class="ml-1">{{ t("index.clear_list_tip") }}</p>
+                <p class="ml-1">{{ clearListTip }}</p>
               </div>
-              <NCheckbox
-                  v-model:checked="rememberChoiceTmp"
-              >
-                <span class="text-gray-400">{{ t('index.remember_clear_choice') }}</span>
+              <NCheckbox v-model:checked="rememberChoiceTmp">
+                <span class="text-app-muted">{{ t("index.remember_clear_choice") }}</span>
               </NCheckbox>
             </div>
           </n-popconfirm>
 
-          <NButton tertiary type="primary" @click.stop="batchDown">
+          <NButton tertiary type="primary" :disabled="checkedRowKeysValue.length === 0" @click.stop="batchDown">
             <template #icon>
               <n-icon>
-                <DownloadOutline/>
+                <DownloadOutline />
               </n-icon>
             </template>
-            {{ t('index.batch_download') }}
+            {{ checkedRowKeysValue.length ? t("index.batch_download_selected", {count: checkedRowKeysValue.length}) : t("index.batch_download") }}
           </NButton>
           <NButton tertiary type="info">
             <NPopover placement="bottom" trigger="hover">
               <template #trigger>
                 <NIcon size="18" class="">
-                  <Apps/>
+                  <Apps />
                 </NIcon>
               </template>
               <div class="flex flex-col">
                 <NButton tertiary type="error" @click.stop="batchCancel" class="my-1">
                   <template #icon>
                     <n-icon>
-                      <CloseOutline/>
+                      <CloseOutline />
                     </n-icon>
                   </template>
-                  {{ t('index.cancel_down') }}
+                  {{ t("index.cancel_down") }}
                 </NButton>
                 <NButton tertiary type="warning" @click.stop="batchExport()" class="my-1">
                   <template #icon>
                     <n-icon>
-                      <ArrowRedoCircleOutline/>
+                      <ArrowRedoCircleOutline />
                     </n-icon>
                   </template>
-                  {{ t('index.batch_export') }}
+                  {{ t("index.batch_export") }}
                 </NButton>
-                <NButton tertiary type="info" @click.stop="showImport=true" class="my-1">
+                <NButton tertiary type="info" @click.stop="showImport = true" class="my-1">
                   <template #icon>
                     <n-icon>
-                      <ServerOutline/>
+                      <ServerOutline />
                     </n-icon>
                   </template>
-                  {{ t('index.batch_import') }}
+                  {{ t("index.batch_import") }}
                 </NButton>
                 <NButton tertiary type="primary" @click.stop="batchExport('url')" class="my-1">
                   <template #icon>
                     <n-icon>
-                      <ArrowRedoCircleOutline/>
+                      <ArrowRedoCircleOutline />
                     </n-icon>
                   </template>
-                  {{ t('index.export_url') }}
+                  {{ t("index.export_url") }}
                 </NButton>
               </div>
             </NPopover>
           </NButton>
         </NButtonGroup>
+        <NButton v-if="hasTableFilters" tertiary type="primary" @click="clearTableFilters">
+          <template #icon>
+            <NIcon :component="CloseOutline" />
+          </template>
+          {{ t("index.clear_filters") }}
+        </NButton>
+        <NButton v-if="nextResourceOffset > 0" secondary :loading="loadingMoreResources" @click="loadMoreResources">
+          {{ t("index.load_more", {loaded: data.length, total: resourceTotal}) }}
+        </NButton>
       </NSpace>
     </div>
-    <div class="flex-1">
+    <div ref="tableContainer" class="min-h-0 flex-1">
       <NDataTable
-          :columns="columns"
-          :data="filteredData"
-          :bordered="false"
-          :max-height="tableHeight"
-          :row-key="rowKey"
-          :virtual-scroll="true"
-          :header-height="48"
-          :height-for-row="()=> 48"
-          :checked-row-keys="checkedRowKeysValue"
-          @update:checked-row-keys="handleCheck"
-          @update:filters="updateFilters"
-          style="--wails-draggable:no-drag"
+        class="resource-table [--wails-draggable:no-drag]"
+        :columns="columns"
+        :scroll-x="990"
+        :data="filteredData"
+        children-key="children"
+        :indent="0"
+        :cascade="false"
+        :bordered="false"
+        :max-height="tableHeight"
+        :row-key="rowKey"
+        virtual-scroll
+        :header-height="48"
+        :min-row-height="48"
+        :checked-row-keys="checkedRowKeysValue"
+        :expanded-row-keys="expandedRowKeys"
+        :row-class-name="resourceRowClassName"
+        @update:checked-row-keys="handleCheck"
+        @update:expanded-row-keys="(keys: any) => (expandedRowKeys = keys)"
+        @update:filters="updateFilters"
       />
     </div>
-    <div class="flex justify-center items-center text-blue-400" id="bottom">
-      <span class="cursor-pointer px-2 py-1" @click="BrowserOpenURL(certUrl)">{{ t('footer.cert_download') }}</span>
-      <span class="cursor-pointer px-2 py-1" @click="BrowserOpenURL('https://github.com/putyy/res-downloader')">{{ t('footer.source_code') }}</span>
-      <span class="cursor-pointer px-2 py-1" @click="BrowserOpenURL('https://github.com/putyy/res-downloader/issues')">{{ t('footer.help') }}</span>
-      <span class="cursor-pointer px-2 py-1" @click="BrowserOpenURL('https://github.com/putyy/res-downloader/releases')">{{ t('footer.update_log') }}</span>
+    <div class="text-app-muted [&_span]:transition-colors [&_span]:duration-[160ms] [&_span]:ease-[ease] [&_span:hover]:text-app-accent flex items-center justify-center">
+      <span class="cursor-pointer px-2 py-1 [--wails-draggable:no-drag]" @click="void Browser.OpenURL(certUrl)">{{ t("footer.cert_download") }}</span>
+      <span class="cursor-pointer px-2 py-1 [--wails-draggable:no-drag]" @click="openDocumentation('home')">{{ t("footer.documentation") }}</span>
+      <span class="cursor-pointer px-2 py-1 [--wails-draggable:no-drag]" @click="void Browser.OpenURL('https://github.com/putyy/res-downloader')">{{
+        t("footer.source_code")
+      }}</span>
+      <span class="cursor-pointer px-2 py-1 [--wails-draggable:no-drag]" @click="void Browser.OpenURL('https://github.com/putyy/res-downloader/issues')">{{
+        t("footer.help")
+      }}</span>
+      <span class="cursor-pointer px-2 py-1 [--wails-draggable:no-drag]" @click="void Browser.OpenURL('https://github.com/putyy/res-downloader/releases')">{{
+        t("footer.update_log")
+      }}</span>
     </div>
-    <Preview v-model:showModal="showPreviewRow" :previewRow="previewRow"/>
-    <ShowLoading :loadingText="loadingText" :isLoading="loading"/>
-    <ImportJson v-model:showModal="showImport" @submit="handleImport"/>
-    <Password v-model:showModal="showPassword" @submit="handlePassword"/>
+    <Preview v-model:showModal="showPreviewRow" :previewRow="previewRow" />
+    <ShowLoading :loadingText="loadingText" :isLoading="loading" />
+    <ImportJson v-model:showModal="showImport" @submit="handleImport" />
+    <Password v-model:showModal="showPassword" @submit="handlePassword" />
+    <OperationPagePicker v-model:show="operationPickerVisible" :sessions="operationPickerSessions" :loading="operationPickerLoading" @submit="submitSelectedOperationPage" />
   </div>
 </template>
 
 <script lang="ts" setup>
-import {NButton, NIcon, NImage, NInput, NSpace, NTooltip, NPopover, NGradientText} from "naive-ui"
-import {computed, h, onMounted, ref, watch} from "vue"
+import type {DataTableFilterState, DataTableRowKey} from "naive-ui"
+import {NButton, NDataTable, NIcon, NPopover, NSpace} from "naive-ui"
+import {computed, onActivated, onDeactivated, onMounted, onUnmounted, ref, toRaw, watch} from "vue"
 import type {appType} from "@/types/app"
-import type {DataTableRowKey, ImageRenderToolbarProps, DataTableFilterState, DataTableBaseColumn} from "naive-ui"
 import Preview from "@/components/Preview.vue"
 import ShowLoading from "@/components/ShowLoading.vue"
-// @ts-ignore
-import {getDecryptionArray} from '@/assets/js/decrypt.js'
 import {useIndexStore} from "@/stores"
 import appApi from "@/api/app"
-import Action from "@/components/Action.vue"
-import ActionDesc from "@/components/ActionDesc.vue"
+import {openDocumentation} from "@/services/documentation"
+import operationsApi, {OperationAPIError} from "@/api/operations"
+import {executionActive, operationErrorMessage, operationPageUnavailableMessage} from "@/services/operations"
+import type {OperationDefinition, OperationExecution, OperationSession} from "@/types/operations"
+import CaptureTypeFilter from "@/components/resource/CaptureTypeFilter.vue"
+import OperationPagePicker from "@/components/resource/OperationPagePicker.vue"
+import {useRouter, useRoute} from "vue-router"
+import {useResourceTableColumns} from "@/components/resource/useResourceTableColumns"
+import {exportableResource, findResourceInTree, mergeResource, primaryURL, removeResourceFromTree, resourceSome, selectedResourceRoots, visitResource} from "@/services/resources"
+import {downloadTaskProgress, formatDownloadBytes} from "@/services/downloadProgress"
 import ImportJson from "@/components/ImportJson.vue"
 import {useEventStore} from "@/stores/event"
-import {BrowserOpenURL, ClipboardSetText} from "../../wailsjs/runtime"
+import {useDownloadStore} from "@/stores/download"
+import {usePluginStore} from "@/stores/plugins"
+import {activeTaskStates} from "@/components/task/taskState"
+import {Browser, Clipboard} from "@wailsio/runtime"
 import Password from "@/components/Password.vue"
-import ShowOrEdit from "@/components/ShowOrEdit.vue"
-import {useI18n} from 'vue-i18n'
-import {
-  DownloadOutline,
-  ArrowRedoCircleOutline,
-  ServerOutline,
-  SearchOutline,
-  Apps,
-  TrashOutline, CloseOutline
-} from "@vicons/ionicons5"
-import {useDialog} from 'naive-ui'
-import * as bind from "../../wailsjs/go/core/Bind"
-import {Quit} from "../../wailsjs/runtime"
-import {DialogOptions} from "naive-ui/es/dialog/src/DialogProvider"
-import {formatSize} from "@/func"
+import {useI18n} from "vue-i18n"
+import {Apps, ArrowRedoCircleOutline, CloseOutline, DownloadOutline, ServerOutline, TrashOutline} from "@vicons/ionicons5"
+import {useCertificateStore} from "@/stores/certificate"
+import type {MessageReactive} from "naive-ui"
 
-const {t} = useI18n()
+const {t, locale} = useI18n()
 const eventStore = useEventStore()
-const dialog = useDialog()
+const downloadStore = useDownloadStore()
+const pluginStore = usePluginStore()
 const isProxy = computed(() => {
   return store.isProxy
 })
 const certUrl = computed(() => {
-  return store.baseUrl + "/api/cert"
+  return store.baseUrl + "/api/certificate/download"
 })
-const data = ref<any[]>([])
-const filterClassify = ref<string[]>([])
+const data = ref<appType.ResourceView[]>([])
+const resourceTotal = ref(0)
+const nextResourceOffset = ref(0)
+const loadingMoreResources = ref(false)
+const resourcePageSize = 1000
+const resourceWarningStart = 1500
+const resourceWarningStep = 500
+let nextResourceWarningAt = resourceWarningStart
+let resourceWarning: MessageReactive | undefined
+
+const updateResourceRecordCount = (value: unknown, afterCleanup = false) => {
+  const count = Number(value)
+  if (!Number.isFinite(count) || count < 0) return
+  const nextThreshold = Math.max(resourceWarningStart, (Math.floor(count / resourceWarningStep) + 1) * resourceWarningStep)
+  if (afterCleanup) {
+    nextResourceWarningAt = nextThreshold
+    resourceWarning?.destroy()
+    resourceWarning = undefined
+    return
+  }
+  if (count < nextResourceWarningAt) return
+  // A large batch gets one warning; repeated updates of the same count do not.
+  nextResourceWarningAt = nextThreshold
+  resourceWarning?.destroy()
+  resourceWarning = window.$message?.warning(t("index.resource_count_warning", {count}), {
+    duration: 10000,
+    closable: true,
+  })
+}
+const filterKinds = ref<string[]>([])
+// Stable positions allow prepending a capture batch without reindexing older pages.
+const rootPositions = new Map<string, number>()
+let firstRootPosition = 0
+const resourceDepths = ref(new Map<string, number>())
+const indexDepths = (item: appType.ResourceView, depth = 0): boolean => {
+  let adoptedRoot = depth > 0 && rootPositions.has(item.id)
+  resourceDepths.value.set(item.id, depth)
+  for (const child of item.children ?? []) {
+    if (indexDepths(child, depth + 1)) adoptedRoot = true
+  }
+  return adoptedRoot
+}
+const reindexRoots = (rows: appType.ResourceView[]) => {
+  firstRootPosition = 0
+  rootPositions.clear()
+  rows.forEach((row, index) => rootPositions.set(row.id, index))
+  data.value = rows
+}
+const replaceResourceRows = (rows: appType.ResourceView[]) => {
+  reindexRoots(rows)
+  resourceDepths.value.clear()
+  for (const row of rows) indexDepths(row)
+}
 const filteredData = computed(() => {
   let result = data.value
+  const resourceId = String(route.query.resourceId || "")
+  if (resourceId) return result.filter((item) => resourceSome(item, (child) => child.id === resourceId))
 
-  if (filterClassify.value.length > 0) {
-    result = result.filter(item => filterClassify.value.includes(item.Classify))
+  if (filterKinds.value.length > 0) {
+    result = result.filter((item) =>
+      resourceSome(item, (child) => (!!child.primaryType && filterKinds.value.includes(child.primaryType)) || (!!child.kind && filterKinds.value.includes(child.kind))),
+    )
   }
 
   if (descriptionSearchValue.value) {
-    result = result.filter(item => item.Description?.toLowerCase().includes(descriptionSearchValue.value.toLowerCase()))
+    const expected = descriptionSearchValue.value.toLowerCase()
+    result = result.filter((item) => resourceSome(item, (child) => !!child.title?.toLowerCase().includes(expected)))
   }
 
   if (urlSearchValue.value) {
-    result = result.filter(item => item.Url?.toLowerCase().includes(urlSearchValue.value.toLowerCase()))
+    const expected = urlSearchValue.value.toLowerCase()
+    result = result.filter((item) => resourceSome(item, (child) => primaryURL(child).toLowerCase().includes(expected)))
   }
 
   return result
 })
 
 const store = useIndexStore()
+const certificateStore = useCertificateStore()
+const tableContainer = ref<HTMLDivElement>()
 const tableHeight = ref(800)
 const resourcesType = ref<string[]>(["all"])
+const pluginResourceKinds = ref<appType.ResourceKindDefinition[]>([])
+const pluginActionDefinitions = ref<Record<string, Record<string, appType.PluginActionDefinition>>>({})
+const pluginOperationDefinitions = ref<Record<string, Record<string, OperationDefinition>>>({})
 
-const classifyAlias: { [key: string]: any } = {
-  image: computed(() => t("index.image")),
-  audio: computed(() => t("index.audio")),
-  video: computed(() => t("index.video")),
-  m3u8: computed(() => t("index.m3u8")),
-  live: computed(() => t("index.live")),
-  xls: computed(() => t("index.xls")),
-  doc: computed(() => t("index.doc")),
-  pdf: computed(() => t("index.pdf")),
-  stream: computed(() => t("index.stream")),
-  font: computed(() => t("index.font"))
+const classifyAlias: Record<string, string> = {
+  "media.image": "image",
+  "media.audio": "audio",
+  "media.video": "video",
+  "media.collection": "collection",
+  "stream.hls": "m3u8",
+  "stream.live": "live",
+  "document.xls": "xls",
+  "document.doc": "doc",
+  "document.pdf": "pdf",
+  image: "image",
+  audio: "audio",
+  video: "video",
+  m3u8: "m3u8",
+  live: "live",
+  xls: "xls",
+  doc: "doc",
+  pdf: "pdf",
+  stream: "stream",
+  font: "font",
 }
 
 const dwStatus = computed<any>(() => {
   return {
     ready: t("index.ready"),
+    partial: t("index.partial"),
     pending: t("index.pending"),
     running: t("index.running"),
     error: t("index.error"),
     done: t("index.done"),
-    handle: t("index.handle")
+    handle: t("index.handle"),
   }
 })
-
-const maxConcurrentDownloads = computed(() => {
-  return store.globalConfig.DownNumber
-})
-
-const classify = ref([
-  {
-    value: "all",
-    label: computed(() => t("index.all")),
-  },
-])
 
 const descriptionSearchValue = ref("")
 const urlSearchValue = ref("")
+const hasTableFilters = computed(() => filterKinds.value.length > 0 || !!descriptionSearchValue.value || !!urlSearchValue.value)
 const rememberChoice = ref(false)
 const rememberChoiceTmp = ref(false)
 
-const columns = ref<any[]>([
-  {
-    type: "selection",
-  },
-  {
-    title: () => {
-      if (checkedRowKeysValue.value.length > 0) {
-        return h(NGradientText, {type: "success"}, t("index.choice") + `(${checkedRowKeysValue.value.length})`)
-      }
-      return h('div', {class: 'flex items-center'}, [
-        t('index.domain'),
-        h(NPopover, {
-          style: "--wails-draggable:no-drag",
-          trigger: 'click',
-          placement: 'bottom',
-          showArrow: true,
-        }, {
-          trigger: () => h(NIcon, {
-            size: "18",
-            class: `ml-1 cursor-pointer ${urlSearchValue.value ? "text-green-600": "text-gray-500"}`,
-            onClick: (e: MouseEvent) => e.stopPropagation()
-          }, h(SearchOutline)),
-          default: () => h('div', {class: 'p-2 w-64'}, [
-            h(NInput, {
-              value: urlSearchValue.value,
-              'onUpdate:value': (val: string) => urlSearchValue.value = val,
-              placeholder: t('index.search_description'),
-              clearable: true
-            }, {
-              prefix: () => h(NIcon, {component: SearchOutline})
-            })
-          ])
-        })
-      ])
-    },
-    key: "Domain",
-    width: 90,
-    render: (row: appType.MediaInfo) => {
-      return h(NTooltip, {
-        trigger: 'hover',
-        placement: 'top'
-      }, {
-        trigger: () => h('span', {
-          class: 'cursor-default'
-        }, row.Domain),
-        default: () => row.Url
-      })
-    }
-  },
-  {
-    title: computed(() => t("index.type")),
-    key: "Classify",
-    width: 80,
-    filterOptions: computed(() => Array.from(classify.value).slice(1)),
-    filterMultiple: true,
-    filter: (value: string, row: appType.MediaInfo) => {
-      return !!~row.Classify.indexOf(String(value))
-    },
-    render: (row: appType.MediaInfo) => {
-      const item = classify.value.find(item => item.value === row.Classify)
-      return item ? item.label : row.Classify
-    }
-  },
-  {
-    title: computed(() => t("index.preview")),
-    key: "Url",
-    width: 80,
-    render: (row: appType.MediaInfo) => {
-      if (row.Classify === "image") {
-        return h("div", {
-          style: "width: 100%;max-height:80px;overflow:hidden;"
-        }, h(NImage, {
-          objectFit: "contain",
-          lazy: true,
-          "render-toolbar": renderToolbar,
-          src: row.Url
-        }))
-      }
-      return [
-        h(
-            NButton,
-            {
-              strong: true,
-              tertiary: true,
-              type: "info",
-              size: "small",
-              style: {
-                margin: "2px"
-              },
-              onClick: () => {
-                if (row.Classify === "audio" || row.Classify === "video" || row.Classify === "m3u8" || row.Classify === "live") {
-                  previewRow.value = row
-                  showPreviewRow.value = true
-                }
-              }
-            },
-            {
-              default: () => {
-                if (row.Classify === "audio" || row.Classify === "video" || row.Classify === "m3u8" || row.Classify === "live") {
-                  return t("index.preview")
-                }
-                return t("index.preview_tip")
-              }
-            }
-        ),
-      ]
-    }
-  },
-  {
-    title: computed(() => t("index.status")),
-    key: "Status",
-    width: 80,
-    render: (row: appType.MediaInfo, index: number) => {
-      let status = "info"
-      if (row.Status === "done" || row.Status === "running") {
-        status = "success"
-      } else if (row.Status === "pending") {
-        status = "warning"
-      }
-
-      return h(
-          NButton,
-          {
-            tertiary: true,
-            type: status as any,
-            size: "small",
-            style: {
-              margin: "2px"
-            },
-            onClick: () => {
-              if (row.SavePath && row.Status === "done") {
-                appApi.openFolder({filePath: row.SavePath})
-              } else if (row.Status === "ready") {
-                download(row, index)
-              }
-            }
-          },
-          {
-            default: () => {
-              return row.Status === "running" ? row.SavePath : dwStatus.value[row.Status as keyof typeof dwStatus]
-            }
-          }
-      )
-    }
-  },
-  {
-    title: () => h('div', {class: 'flex items-center'}, [
-      t('index.description'),
-      h(NPopover, {
-        style: "--wails-draggable:no-drag",
-        trigger: 'click',
-        placement: 'bottom',
-        showArrow: true,
-      }, {
-        trigger: () => h(NIcon, {
-          size: "18",
-          class: `ml-1 cursor-pointer ${descriptionSearchValue.value ? "text-green-600": "text-gray-500"}`,
-          onClick: (e: MouseEvent) => e.stopPropagation()
-        }, h(SearchOutline)),
-        default: () => h('div', {class: 'p-2 w-64'}, [
-          h(NInput, {
-            value: descriptionSearchValue.value,
-            'onUpdate:value': (val: string) => descriptionSearchValue.value = val,
-            placeholder: t('index.search_description'),
-            clearable: true
-          }, {
-            prefix: () => h(NIcon, {component: SearchOutline})
-          })
-        ])
-      })
-    ]),
-    key: "Description",
-    width: 150,
-    render: (row: appType.MediaInfo, index: number) => {
-      return h(ShowOrEdit, {
-        value: row.Description,
-        onUpdateValue(v: string) {
-          data.value[index].Description = v
-          cacheData()
-        }
-      })
-    }
-  },
-  {
-    title: computed(() => t("index.resource_size")),
-    key: "Size",
-    width: 120,
-    sorter: (row1: appType.MediaInfo, row2: appType.MediaInfo) => row1.Size - row2.Size,
-    render(row: appType.MediaInfo, index: number) {
-      return formatSize(row.Size)
-    }
-  },
-  {
-    title: computed(() => t("index.save_path")),
-    key: "SavePath",
-    render(row: appType.MediaInfo, index: number) {
-      return h("a",
-          {
-            href: "javascript:;",
-            class: "ellipsis-2",
-            style: {
-              color: "#5a95d0"
-            },
-            onClick: () => {
-              if (row.SavePath && row.Status === "done") {
-                appApi.openFolder({filePath: row.SavePath})
-              }
-            }
-          },
-          row.Status === "running" ? "" : row.SavePath
-      )
-    }
-  },
-  {
-    key: "actions",
-    width: 130,
-    render(row: appType.MediaInfo, index: number) {
-      return h(Action, {key: index, row: row, index: index, onAction: dataAction})
-    },
-    title() {
-      return h(ActionDesc)
-    }
-  }
-])
-
 const checkedRowKeysValue = ref<DataTableRowKey[]>([])
+const clearListLabel = computed(() => (checkedRowKeysValue.value.length ? t("index.delete_selected", {count: checkedRowKeysValue.value.length}) : t("index.clear_list")))
+const clearListTip = computed(() => (checkedRowKeysValue.value.length ? t("index.delete_selected_tip", {count: checkedRowKeysValue.value.length}) : t("index.clear_list_tip")))
+const expandedRowKeys = ref<DataTableRowKey[]>([])
 const showPreviewRow = ref(false)
-const previewRow = ref<appType.MediaInfo>()
+const previewRow = ref<appType.ResourceView>()
 const loading = ref(false)
 const loadingText = ref("")
 const showImport = ref(false)
 const showPassword = ref(false)
-const downloadQueue = ref<appType.MediaInfo[]>([])
-let activeDownloads = 0
-let isOpenProxy = false
-let isInstall = false
+const proxyAction = ref<"enable" | "disable">("enable")
+const disposers: Array<() => void> = []
+const router = useRouter()
+const route = useRoute()
+const executions = ref<Record<string, OperationExecution>>({})
+let executionPoll: ReturnType<typeof setTimeout> | undefined
+let executionPolling = false
+let executionRefreshing = false
+let executionPollGeneration = 0
+let executionSubmission = 0
+const refreshExecutions = async () => {
+  if (!executionPolling || executionRefreshing) return
+  executionRefreshing = true
+  const generation = executionPollGeneration
+  const submission = executionSubmission
+  const current = () => executionPolling && generation === executionPollGeneration
+  try {
+    const ids = new Set<string>()
+    for (const root of filteredData.value)
+      visitResource(root, (row) => {
+        ids.add(row.id)
+      })
+    const resourceIds = [...ids]
+    const latest: Record<string, OperationExecution> = {}
+    for (let offset = 0; offset < resourceIds.length; offset += 1000) {
+      const items = await operationsApi.resources(resourceIds.slice(offset, offset + 1000))
+      if (!current()) return
+      for (const execution of items) {
+        if (execution.resourceId) latest[execution.resourceId] = execution
+      }
+    }
+    // A response started before a resource action must not erase its new ID.
+    if (current() && submission === executionSubmission) executions.value = latest
+  } catch {
+    if (current()) for (const execution of Object.values(executions.value)) execution.syncUnavailable = true
+  } finally {
+    executionRefreshing = false
+    if (executionPolling) {
+      if (Date.now() - pluginMetadataAttemptedAt >= 15000) void refreshPluginMetadata()
+      executionPoll = setTimeout(refreshExecutions, current() ? 2000 : 0)
+    }
+  }
+}
+const stopExecutionPolling = () => {
+  executionPolling = false
+  executionPollGeneration++
+  clearTimeout(executionPoll)
+}
+const updateExecutionPolling = () => {
+  if (document.hidden || route.path !== "/index") {
+    stopExecutionPolling()
+  } else if (!executionPolling) {
+    executionPolling = true
+    pluginMetadataAttemptedAt = 0
+    void refreshExecutions()
+  }
+}
+
+let pluginMetadataGeneration = 0
+let pluginMetadataAttemptedAt = 0
+let pluginMetadataLoading: Promise<void> | undefined
+const refreshPluginMetadata = (): Promise<void> => {
+  if (pluginMetadataLoading) return pluginMetadataLoading
+  const generation = ++pluginMetadataGeneration
+  pluginMetadataAttemptedAt = Date.now()
+  pluginMetadataLoading = (async () => {
+    try {
+      const res = await pluginStore.fetchInstalled()
+      if (res.code !== 1 || generation !== pluginMetadataGeneration) return
+      const plugins: appType.PluginStatus[] = res.data.plugins ?? []
+      const loadedPlugins = plugins.filter((plugin) => plugin.loaded)
+      pluginResourceKinds.value = loadedPlugins.flatMap((plugin) => plugin.manifest.resourceKinds ?? [])
+      pluginActionDefinitions.value = Object.fromEntries(plugins.map((plugin) => [plugin.manifest.id, plugin.manifest.actions ?? {}]))
+      pluginOperationDefinitions.value = Object.fromEntries(plugins.map((plugin) => [plugin.manifest.id, plugin.manifest.operations ?? {}]))
+      removeUnavailableResourceTypes()
+    } catch {
+      // Keep current labels; retry while the resource list remains open.
+    } finally {
+      pluginMetadataLoading = undefined
+    }
+  })()
+  return pluginMetadataLoading
+}
+
+// The home route is kept alive. Installation/reload can change action definitions
+// without remounting it, so refresh both initially and when returning to the page.
+onActivated(updateExecutionPolling)
+onDeactivated(stopExecutionPolling)
 
 onMounted(() => {
-  try {
-    window.addEventListener("resize", () => {
-      resetTableHeight()
-    })
-    loading.value = true
-    handleInstall().then((is: boolean) => {
-      isInstall = true
-      loading.value = false
-    })
-
-    checkLoading()
-    watch(showPassword, () => {
-      if (!showPassword.value) {
-        checkLoading()
-      }
-    })
-  } catch (e) {
-    window.$message?.error(JSON.stringify(e), {duration: 5000})
+  document.addEventListener("visibilitychange", updateExecutionPolling)
+  updateExecutionPolling()
+  // The toolbar can wrap as filters and selection counts appear.
+  if (tableContainer.value) {
+    const observer = new ResizeObserver(resetTableHeight)
+    observer.observe(tableContainer.value)
+    disposers.push(() => observer.disconnect())
   }
 
-  buildClassify()
-
-  const temp = localStorage.getItem("resources-type")
-  if (temp) {
-    resourcesType.value = JSON.parse(temp).res
-  } else {
-    appApi.setType(resourcesType.value)
-  }
-
-  const cache = localStorage.getItem("resources-data")
-  if (cache) {
-    data.value = JSON.parse(cache)
-  }
-
+  restoreResourceTypes()
+  appApi.listResources({offset: 0, limit: resourcePageSize}).then((res: appType.Res) => {
+    if (res.code !== 1) {
+      window?.$message?.error(res.message)
+      return
+    }
+    appendResourcePage(res.data?.items ?? [])
+    resourceTotal.value = Number(res.data?.total ?? data.value.length)
+    updateResourceRecordCount(res.data?.recordCount)
+    nextResourceOffset.value = Number(res.data?.nextOffset ?? 0)
+  })
+  if (store.globalConfig.AutoProxy) void open()
   const choiceCache = localStorage.getItem("remember-clear-choice")
   if (choiceCache === "1") {
     rememberChoice.value = true
   }
 
-  watch(rememberChoice, (n, o) => {
-    if (rememberChoice.value) {
-      localStorage.setItem("remember-clear-choice", "1")
-    } else {
-      localStorage.removeItem("remember-clear-choice")
-    }
-  })
+  disposers.push(
+    watch(rememberChoice, () => {
+      if (rememberChoice.value) {
+        localStorage.setItem("remember-clear-choice", "1")
+      } else {
+        localStorage.removeItem("remember-clear-choice")
+      }
+    }),
+  )
 
   resetTableHeight()
 
-  eventStore.addHandle({
-    type: "newResources",
-    event: (res: appType.MediaInfo) => {
-      if (store.globalConfig.InsertTail) {
-        data.value.push(res)
-      } else {
-        data.value.unshift(res)
-      }
-      cacheData()
-    }
-  })
+  disposers.push(
+    eventStore.addHandle({
+      type: "resourceAdded",
+      event: (res: appType.ResourceView) => {
+        resourceTotal.value += upsertResourceRoots([res])
+      },
+    }),
+  )
 
-  eventStore.addHandle({
-    type: "downloadProgress",
-    event: (res: { Id: string, SavePath: string, Status: string, Message: string }) => {
-      switch (res.Status) {
-        case "running":
-          updateItem(res.Id, item => {
-            item.SavePath = res.Message
-            item.Status = 'running'
+  disposers.push(
+    eventStore.addHandle({
+      type: "resourceUpdated",
+      event: (res: appType.ResourceView) => {
+        upsertResourceRoots([res])
+      },
+    }),
+  )
+
+  disposers.push(
+    eventStore.addHandle({
+      type: "resourcesBatch",
+      event: (payload: {items?: appType.ResourceView[]; total?: number; recordCount?: number}) => {
+        upsertResourceRoots(payload?.items ?? [])
+        const nextTotal = Number(payload?.total ?? Math.max(resourceTotal.value, data.value.length))
+        if (nextResourceOffset.value > 0 && nextTotal > resourceTotal.value) {
+          nextResourceOffset.value += nextTotal - resourceTotal.value
+        }
+        resourceTotal.value = nextTotal
+        updateResourceRecordCount(payload?.recordCount)
+      },
+    }),
+  )
+
+  disposers.push(
+    eventStore.addHandle({
+      type: "resourceActionProgress",
+      event: (res: {status: string; outputPath?: string; message?: string}) => {
+        if (res.status === "done") {
+          window?.$message?.success(t("index.plugin_action_done", {path: res.outputPath || ""}), {
+            duration: 5000,
           })
-          break
-        case "done":
-          updateItem(res.Id, item => {
-            item.SavePath = res.SavePath
-            item.Status = 'done'
+        } else if (res.status === "error") {
+          window?.$message?.error(t("index.plugin_action_failed", {message: res.message || ""}), {
+            duration: 5000,
           })
-          if (activeDownloads > 0) {
-            activeDownloads--
-          }
-          cacheData()
-          checkQueue()
-          break
-        case "error":
-          updateItem(res.Id, item => {
-            item.SavePath = res.Message
-            item.Status = 'error'
-          })
-          if (activeDownloads > 0) {
-            activeDownloads--
-          }
-          cacheData()
-          checkQueue()
-          break
-      }
-    }
-  })
+        }
+      },
+    }),
+  )
 })
 
-watch(() => {
-  return store.globalConfig.MimeMap
-}, () => {
-  buildClassify()
+onUnmounted(() => {
+  pluginMetadataGeneration++
+  stopExecutionPolling()
+  document.removeEventListener("visibilitychange", updateExecutionPolling)
+  disposers.splice(0).forEach((dispose) => dispose())
+  resourceWarning?.destroy()
 })
 
-watch(resourcesType, (n, o) => {
-  localStorage.setItem("resources-type", JSON.stringify({res: resourcesType.value}))
-  appApi.setType(resourcesType.value)
-})
-
-const updateItem = (id: string, updater: (item: any) => void) => {
-  const item = data.value.find(i => i.Id === id)
-  if (item) updater(item)
-}
-
-function cacheData() {
-  localStorage.setItem("resources-data", JSON.stringify(data.value))
-}
-
-const resetTableHeight = () => {
+const loadMoreResources = async () => {
+  if (nextResourceOffset.value <= 0 || loadingMoreResources.value) return
+  loadingMoreResources.value = true
   try {
-    const headerHeight = document.getElementById("header")?.offsetHeight || 0
-    const bottomHeight = document.getElementById("bottom")?.offsetHeight || 0
-    // @ts-ignore
-    const theadHeight = document.getElementsByClassName("n-data-table-thead")[0]?.offsetHeight || 0
-    const height = document.documentElement.clientHeight || window.innerHeight
-    tableHeight.value = height - headerHeight - bottomHeight - theadHeight - 20
-  } catch (e) {
-    console.log(e)
+    const response = (await appApi.listResources({
+      offset: nextResourceOffset.value,
+      limit: resourcePageSize,
+    })) as appType.Res
+    if (response.code !== 1) {
+      window.$message?.error(response.message)
+      return
+    }
+    appendResourcePage(response.data?.items ?? [])
+    resourceTotal.value = Number(response.data?.total ?? data.value.length)
+    updateResourceRecordCount(response.data?.recordCount)
+    nextResourceOffset.value = Number(response.data?.nextOffset ?? 0)
+  } finally {
+    loadingMoreResources.value = false
   }
 }
 
-const buildClassify = () => {
-  const mimeMap = store.globalConfig.MimeMap ?? {}
-  const seen = new Set()
-  classify.value = [
-    {value: "all", label: computed(() => t("index.all"))},
-    ...Object.values(mimeMap)
-        .filter(({Type}) => {
-          if (seen.has(Type)) return false
-          seen.add(Type)
-          return true
-        })
-        .map(({Type}) => ({
-          value: Type,
-          label: classifyAlias[Type] ?? Type,
-        })),
-  ]
+// A linked operation result can refer to an older page or a collection child.
+watch(
+  [() => route.query.resourceId, () => data.value.length, nextResourceOffset],
+  async () => {
+    const id = String(route.query.resourceId || "")
+    if (!id || route.path !== "/index") return
+    const root = data.value.find((item) => resourceSome(item, (child) => child.id === id))
+    if (root) {
+      const expandAncestors = (item: appType.ResourceView): boolean => {
+        if (item.id === id) return true
+        if (!(item.children ?? []).some(expandAncestors)) return false
+        if (!expandedRowKeys.value.includes(item.id)) expandedRowKeys.value.push(item.id)
+        return true
+      }
+      expandAncestors(root)
+      return
+    }
+    if (nextResourceOffset.value > 0 && !loadingMoreResources.value) {
+      try {
+        await loadMoreResources()
+      } catch {
+        window.$message?.error(t("operations.connection_error"))
+      }
+    }
+  },
+  {flush: "post"},
+)
+
+const upsertResourceRoots = (resources: appType.ResourceView[], append = store.globalConfig.InsertTail) => {
+  const additions = new Map<string, appType.ResourceView>()
+  let adoptedRoot = false
+  for (const resource of resources) {
+    const position = rootPositions.get(resource.id)
+    if (position === undefined) {
+      const pending = additions.get(resource.id)
+      additions.set(resource.id, pending ? mergeResource(resource, pending) : resource)
+      continue
+    }
+    const index = position - firstRootPosition
+    const merged = mergeResource(resource, data.value[index])
+    data.value[index] = merged
+    if (indexDepths(merged)) adoptedRoot = true
+  }
+  if (!additions.size && !adoptedRoot) return 0
+  const rows = [...additions.values()]
+  // Preserve the order produced by repeated unshift calls for live captures.
+  if (!append) {
+    rows.reverse()
+    firstRootPosition -= rows.length
+  }
+  const start = append ? firstRootPosition + data.value.length : firstRootPosition
+  rows.forEach((row, index) => {
+    rootPositions.set(row.id, start + index)
+    if (indexDepths(row)) adoptedRoot = true
+  })
+  // A collection may arrive after one of its children was already shown as a
+  // root. Keep its selection and task state, but display it only in the tree.
+  if (adoptedRoot) {
+    const previous = toRaw(data.value)
+    const remaining = previous.filter((item) => !resourceDepths.value.get(item.id))
+    reindexRoots(append ? remaining.concat(rows) : rows.concat(remaining))
+    return data.value.length - previous.length
+  } else if (append) {
+    // Bound the argument count even when a live batch exceeds the page size.
+    for (let i = 0; i < rows.length; i += resourcePageSize) data.value.push(...rows.slice(i, i + resourcePageSize))
+  } else {
+    // Prepend once without triggering a reactive write for every shifted row.
+    data.value = rows.concat(toRaw(data.value))
+  }
+  return rows.length
 }
 
-const dataAction = (row: appType.MediaInfo, index: number, type: string) => {
+// A saved page may reference old tasks, including tasks on collection children.
+// New captures get their task state from the live download events.
+const loadPageDownloads = (resources: appType.ResourceView[]) => {
+  const ids = new Set<string>()
+  for (const root of resources) visitResource(root, (row) => ids.add(row.id))
+  if (ids.size) void downloadStore.loadResources([...ids]).catch((error) => window.$message?.error(String(error.message ?? error)))
+}
+
+const appendResourcePage = (resources: appType.ResourceView[]) => {
+  upsertResourceRoots(resources, true)
+  loadPageDownloads(resources)
+}
+
+watch(resourcesType, () => {
+  localStorage.setItem("resource-kind-filter", JSON.stringify({res: resourcesType.value}))
+  appApi.setResourceFilter(resourcesType.value)
+})
+
+const updateDescription = async (id: string, value: string) => {
+  const item = findResource(id)
+  if (!item || item.title === value) return
+
+  const previousValue = item.title || ""
+  item.title = value
+  try {
+    const response = (await appApi.updateResource({id, title: value})) as appType.Res<{
+      id: string
+      title: string
+    }>
+    if (response.code !== 1) throw new Error(response.message)
+  } catch (error: any) {
+    if (item.title === value) item.title = previousValue
+    window.$message?.error(t("index.description_save_failed", {message: error?.message || String(error)}))
+  }
+}
+
+const downloadState = (row: appType.ResourceView): appType.ResourceDownloadState | undefined => {
+  const task = downloadStore.resourceTasks.get(row.id)
+  if (downloadStore.creating.has(row.id) && (!task || !activeTaskStates.includes(task.state))) return {state: "pending", message: t("index.pending")}
+  if (!task) return undefined
+  const progress = downloadTaskProgress(task)
+  const message =
+    task.error ||
+    (task.state === "paused"
+      ? t("tasks.paused")
+      : (task.itemCount ?? task.items?.length ?? 0) > 0
+        ? `${progress.downloaded}/${progress.total}`
+        : progress.total > 0
+          ? `${Math.floor(progress.percentage)}%`
+          : formatDownloadBytes(progress.downloaded))
+  return {
+    createdAt: task.createdAt,
+    startedAt: task.startedAt,
+    taskId: task.id,
+    state: task.state,
+    outputPath: task.outputPath || "",
+    message,
+    downloaded: task.downloaded,
+    total: task.total,
+  }
+}
+
+const isActiveDownload = (row: appType.ResourceView) => activeTaskStates.some((state) => state === downloadState(row)?.state)
+
+const resourcesBlockedByDownloads = computed(() => {
+  const blocked = new Set<string>()
+  const collect = (row: appType.ResourceView, ancestorActive: boolean): boolean => {
+    const active = isActiveDownload(row)
+    let subtreeActive = active
+    for (const child of row.children ?? []) {
+      if (collect(child, ancestorActive || active)) subtreeActive = true
+    }
+    // Collection tasks protect descendants; a child's task protects its ancestors.
+    if (ancestorActive || subtreeActive) blocked.add(row.id)
+    return subtreeActive
+  }
+  data.value.forEach((root) => collect(root, false))
+  return blocked
+})
+const canDeleteResource = (row: appType.ResourceView) => !resourcesBlockedByDownloads.value.has(row.id)
+
+const findResource = (id: string): appType.ResourceView | undefined => {
+  return findResourceInTree(data.value, id)
+}
+
+const removeResources = (ids: string[]) => {
+  const removedIds = new Set<string>()
+  const deletedRoots = new Set<string>()
+  for (const id of ids) {
+    const position = rootPositions.get(id)
+    const resource = position === undefined ? findResource(id) : data.value[position - firstRootPosition]
+    if (!resource) continue
+    visitResource(resource, (item) => removedIds.add(item.id))
+    if (position === undefined) removeResourceFromTree(data.value, id)
+    else deletedRoots.add(id)
+  }
+  if (deletedRoots.size) {
+    const remaining = toRaw(data.value).filter((item) => !deletedRoots.has(item.id))
+    reindexRoots(remaining)
+    resourceTotal.value = Math.max(0, resourceTotal.value - deletedRoots.size)
+  }
+  for (const id of removedIds) resourceDepths.value.delete(id)
+  expandedRowKeys.value = expandedRowKeys.value.filter((key) => !removedIds.has(String(key)))
+  checkedRowKeysValue.value = checkedRowKeysValue.value.filter((key) => !removedIds.has(String(key)))
+}
+
+const resetTableHeight = () => {
+  const container = tableContainer.value
+  if (!container?.clientHeight) return
+  const headerHeight = container.querySelector<HTMLElement>(".n-data-table-thead")?.offsetHeight ?? 0
+  tableHeight.value = Math.max(0, container.clientHeight - headerHeight)
+}
+
+const classify = computed(() => {
+  const primaryOptions = [
+    {value: "video", label: t("index.video")},
+    {value: "audio", label: t("index.audio")},
+    {value: "image", label: t("index.image")},
+    {value: "document", label: t("index.document")},
+    {value: "archive", label: t("index.archive")},
+    {value: "collection", label: t("index.collection")},
+    {value: "other", label: t("index.other")},
+  ]
+  const primaryKindAliases = new Set(["media.video", "media.audio", "media.image", "media.collection", "document.text"])
+  const seen = new Set<string>(["all", ...primaryOptions.map((option) => option.value)])
+  const detailedOptions = pluginResourceKinds.value.flatMap((definition) => {
+    if (!definition.id || primaryKindAliases.has(definition.id) || seen.has(definition.id)) return []
+    seen.add(definition.id)
+    return [{value: definition.id, label: localizedResourceKindName(definition)}]
+  })
+  return [...primaryOptions, ...detailedOptions]
+})
+
+const restoreResourceTypes = () => {
+  const cached = localStorage.getItem("resource-kind-filter")
+  if (!cached) {
+    appApi.setResourceFilter(resourcesType.value)
+    return
+  }
+  try {
+    const saved = JSON.parse(cached)?.res
+    resourcesType.value = Array.isArray(saved) && saved.length > 0 ? Array.from(new Set(saved.filter((value) => typeof value === "string"))) : ["all"]
+  } catch {
+    resourcesType.value = ["all"]
+  }
+}
+
+const removeUnavailableResourceTypes = () => {
+  const available = new Set(["all", ...classify.value.map((option) => option.value)])
+  const next = resourcesType.value.filter((value) => available.has(value))
+  if (next.length === resourcesType.value.length) return
+  resourcesType.value = next.length > 0 ? next : ["all"]
+}
+
+const localizedResourceKindName = (definition: appType.ResourceKindDefinition) => {
+  const entries = definition.locales ?? {}
+  const current = locale.value
+  const language = current.split("-")[0]
+  return (
+    entries[current]?.name ||
+    entries[language]?.name ||
+    entries.en?.name ||
+    Object.values(entries)[0]?.name ||
+    (classifyAlias[definition.id] ? t(`index.${classifyAlias[definition.id]}`) : "") ||
+    definition.id
+  )
+}
+
+const hasCapability = (row: appType.ResourceView, capability: string) => Array.isArray(row.capabilities) && row.capabilities.includes(capability)
+
+const canDownload = (row: appType.ResourceView) => hasCapability(row, "download") && row.state !== "partial"
+
+const localizedActionEntry = (definition: appType.PluginActionDefinition) => {
+  const entries = definition.locales ?? {}
+  const current = locale.value
+  const language = current.split("-")[0]
+  return entries[current] ?? entries[language] ?? entries.en ?? Object.values(entries)[0] ?? {}
+}
+
+const resourceActions = (row: appType.ResourceView): appType.DisplayResourceAction[] => {
+  const definitions = pluginActionDefinitions.value[row.source?.pluginId || ""] ?? {}
+  return (row.actions ?? []).map((action) => {
+    const definition = definitions[action.id]
+    const localized = definition ? localizedActionEntry(definition) : {}
+    return {
+      id: action.id,
+      kind: definition?.kind,
+      label: localized.name || action.label || action.id,
+      description: localized.description || "",
+    }
+  })
+}
+
+const operationPickerVisible = ref(false)
+const operationPickerLoading = ref(false)
+const operationPickerSessions = ref<OperationSession[]>([])
+let operationPickerTarget: {row: appType.ResourceView; actionId: string} | undefined
+const submittingResourceOperations = new Set<string>()
+const runResourceAction = async (row: appType.ResourceView, actionId: string, pageSessionId?: string) => {
+  if (submittingResourceOperations.has(row.id)) return
+  const current = executions.value[row.id]
+  if (current && executionActive(current)) {
+    window?.$message?.info(t(`operations.states.${current.state}`))
+    return
+  }
+  submittingResourceOperations.add(row.id)
+  try {
+    const response: appType.Res<OperationExecution | {cancelled?: boolean; started?: boolean}> = await appApi.runResourceAction({id: row.id, actionId, pageSessionId})
+    if (response.code !== 1) {
+      const error = response.data as unknown as {errorCode?: string} | undefined
+      if (error?.errorCode === "page_ambiguous") {
+        const [sessions] = await Promise.all([operationsApi.sessions(), refreshPluginMetadata()])
+        const operationId = pluginActionDefinitions.value[row.source?.pluginId || ""]?.[actionId]?.operation
+        if (!operationId) throw new OperationAPIError("page_ambiguous", response.message)
+        operationPickerSessions.value = sessions.filter(
+          (session) => session.pluginId === row.source?.pluginId && session.operations.includes(operationId) && session.connected && session.ready,
+        )
+        if (!operationPickerSessions.value.length) throw new OperationAPIError("page_unavailable", "")
+        operationPickerTarget = {row, actionId}
+        operationPickerVisible.value = true
+        return
+      }
+      throw new OperationAPIError(error?.errorCode || "operation_failed", response.message)
+    }
+    if ("executionId" in response.data) {
+      executionSubmission++
+      executions.value[row.id] = response.data
+      operationPickerVisible.value = false
+      operationPickerTarget = undefined
+      window?.$message?.info(t("operations.submitted"))
+    } else if (!response.data.cancelled) {
+      window?.$message?.info(t("index.plugin_action_started"))
+    }
+  } catch (error) {
+    let message = operationErrorMessage(error, t)
+    if (error instanceof OperationAPIError && error.code === "page_unavailable") {
+      try {
+        const [sessions] = await Promise.all([operationsApi.sessions(), refreshPluginMetadata()])
+        const pluginId = row.source?.pluginId || ""
+        const operationId = pluginActionDefinitions.value[pluginId]?.[actionId]?.operation
+        message = operationPageUnavailableMessage(
+          sessions,
+          {
+            pluginId,
+            operationId,
+            pageSessionId,
+            definition: operationId ? pluginOperationDefinitions.value[pluginId]?.[operationId] : undefined,
+          },
+          t,
+        )
+      } catch {
+        // Diagnostics must never replace the original operation failure.
+      }
+    }
+    window?.$message?.error(message)
+  } finally {
+    submittingResourceOperations.delete(row.id)
+  }
+}
+
+const submitSelectedOperationPage = async (pageSessionId: string) => {
+  if (!operationPickerTarget || operationPickerLoading.value) return
+  operationPickerLoading.value = true
+  const {row, actionId} = operationPickerTarget
+  try {
+    await runResourceAction(row, actionId, pageSessionId)
+  } finally {
+    operationPickerLoading.value = false
+  }
+}
+
+const dataAction = (row: appType.ResourceView, index: number, type: string) => {
+  if (type.startsWith("plugin-action:")) {
+    const actionId = type.substring("plugin-action:".length)
+    void runResourceAction(row, actionId)
+    return
+  }
   switch (type) {
     case "down":
       download(row, index)
       break
-    case "cancel":
-      if (row.Status === "pending") {
-        const queueIndex = downloadQueue.value.findIndex(item => item.Id === row.Id)
-        if (queueIndex !== -1) {
-          downloadQueue.value.splice(queueIndex, 1)
-        }
-        updateItem(row.Id, item => {
-          item.Status = 'ready'
-          item.SavePath = ''
+    case "cancel": {
+      const taskId = downloadState(row)?.taskId
+      if (taskId)
+        appApi.cancelDownloadTask(taskId).then((res) => {
+          if (res.code === 0) window?.$message?.error(res.message)
         })
-        cacheData()
-      } else if (row.Status === "running") {
-        appApi.cancel({id: row.Id}).then((res) => {
-          updateItem(row.Id, item => {
-            item.Status = 'ready'
-            item.SavePath = ''
-          })
-          if (activeDownloads > 0) {
-            activeDownloads--
-          }
-          cacheData()
-          checkQueue()
-          if (res.code === 0) {
-            window?.$message?.error(res.message)
-            return
-          }
-        })
-      }
       break
+    }
     case "copy":
-      ClipboardSetText(row.Url).then((is: boolean) => {
-        if (is) {
-          window?.$message?.success(t("common.copy_success"))
-        } else {
-          window?.$message?.error(t("common.copy_fail"))
-        }
-      })
+      Clipboard.SetText(primaryURL(row))
+        .then(() => window?.$message?.success(t("common.copy_success")))
+        .catch(() => window?.$message?.error(t("common.copy_fail")))
       break
     case "json":
-      ClipboardSetText(encodeURIComponent(JSON.stringify(row))).then((is: boolean) => {
-        if (is) {
-          window?.$message?.success(t("common.copy_success"))
-        } else {
-          window?.$message?.error(t("common.copy_fail"))
-        }
-      })
+      Clipboard.SetText(encodeURIComponent(JSON.stringify(exportableResource(row))))
+        .then(() => window?.$message?.success(t("common.copy_success")))
+        .catch(() => window?.$message?.error(t("common.copy_fail")))
       break
     case "open":
-      BrowserOpenURL(row.Url)
-      break
-    case "decode":
-      decodeWxFile(row, index)
+      void Browser.OpenURL(primaryURL(row))
       break
     case "delete":
-      if (row.Status === "pending" || row.Status === "running") {
+      if (!canDeleteResource(row)) {
         window?.$message?.error(t("index.delete_tip"))
         return
       }
-      appApi.delete({sign: [row.UrlSign]}).then(() => {
-        data.value.splice(index, 1)
-        cacheData()
+      appApi.deleteResources({ids: [row.id]}).then((res) => {
+        if (res.code === 1) {
+          removeResources([row.id])
+          updateResourceRecordCount(res.data?.recordCount, true)
+        } else window?.$message?.error(res.message)
       })
       break
   }
 }
 
-const renderToolbar = ({nodes}: ImageRenderToolbarProps) => {
-  return [
-    nodes.rotateCounterclockwise,
-    nodes.rotateClockwise,
-    nodes.resizeToOriginalSize,
-    nodes.zoomOut,
-    nodes.zoomIn,
-    nodes.close
-  ]
+const rowKey = (row: appType.ResourceView) => {
+  return row.id
 }
 
-const rowKey = (row: appType.MediaInfo) => {
-  return row.Id
+const resourceRowClassName = (row: appType.ResourceView) => {
+  return [checkedRowKeysValue.value.includes(row.id) ? "resource-row--checked" : "", (resourceDepths.value.get(row.id) ?? 0) > 0 ? "resource-row--child" : ""]
+    .filter(Boolean)
+    .join(" ")
 }
+
+const {columns} = useResourceTableColumns({
+  t,
+  classify,
+  pluginResourceKinds,
+  resourceKindLabel: localizedResourceKindName,
+  checkedRowKeys: checkedRowKeysValue,
+  resourceDepths,
+  descriptionSearch: descriptionSearchValue,
+  urlSearch: urlSearchValue,
+  previewRow,
+  showPreview: showPreviewRow,
+  downloadStatuses: dwStatus,
+  executions,
+  downloadState,
+  filterKinds,
+  hasCapability,
+  canDownload,
+  download: (row, index) => download(row, index),
+  updateDescription,
+  resourceActions,
+  dataAction,
+})
 
 const handleCheck = (rowKeys: DataTableRowKey[]) => {
   checkedRowKeysValue.value = rowKeys
 }
 
-const updateFilters = (filters: DataTableFilterState, initiatorColumn: DataTableBaseColumn) => {
-  filterClassify.value = filters.Classify as string[]
+function updateFilters(filters: DataTableFilterState) {
+  filterKinds.value = (filters.primaryType as string[] | null) ?? []
 }
+
+function clearTableFilters() {
+  filterKinds.value = []
+  descriptionSearchValue.value = ""
+  urlSearchValue.value = ""
+}
+
+const selectedResources = (predicate?: (item: appType.ResourceView) => boolean) => selectedResourceRoots(data.value, new Set(checkedRowKeysValue.value.map(String)), predicate)
 
 const batchDown = async () => {
   if (checkedRowKeysValue.value.length <= 0) {
@@ -732,11 +996,7 @@ const batchDown = async () => {
     return
   }
 
-  data.value.forEach((item, index) => {
-    if (checkedRowKeysValue.value.includes(item.Id) && item.Classify !== 'live' && item.Classify !== 'm3u8') {
-      download(item, index)
-    }
-  })
+  selectedResources(canDownload).forEach(download)
 
   checkedRowKeysValue.value = []
 }
@@ -748,36 +1008,25 @@ const batchCancel = async () => {
   }
   loading.value = true
   const cancelTasks: Promise<any>[] = []
-  data.value.forEach((item, index) => {
-    if (!checkedRowKeysValue.value.includes(item.Id)) {
-      return
-    }
-
-    if (item.Status === "pending") {
-      const queueIndex = downloadQueue.value.findIndex(qItem => qItem.Id === item.Id)
-      if (queueIndex !== -1) {
-        downloadQueue.value.splice(queueIndex, 1)
-      }
-      item.Status = 'ready'
-      item.SavePath = ''
-      return
-    }
-
-    if (item.Status === "running") {
-      if (activeDownloads > 0) {
-        activeDownloads--
-      }
-      cancelTasks.push(appApi.cancel({id: item.Id}).then(() => {
-        item.Status = 'ready'
-        item.SavePath = ''
-        checkQueue()
-      }))
-    }
-  })
+  const selectedIds = new Set(checkedRowKeysValue.value.map(String))
+  const taskIds = new Set<string>()
+  data.value.forEach((root) =>
+    visitResource(root, (item) => {
+      if (!selectedIds.has(item.id)) return
+      const taskId = downloadState(item)?.taskId
+      if (isActiveDownload(item) && taskId) taskIds.add(taskId)
+    }),
+  )
+  taskIds.forEach((taskId) =>
+    cancelTasks.push(
+      appApi.cancelDownloadTask(taskId).then((res) => {
+        if (res.code !== 1) window?.$message?.error(res.message)
+      }),
+    ),
+  )
   await Promise.allSettled(cancelTasks)
   loading.value = false
   checkedRowKeysValue.value = []
-  cacheData()
 }
 
 const batchExport = (type?: string) => {
@@ -794,15 +1043,15 @@ const batchExport = (type?: string) => {
   loadingText.value = t("common.loading")
   loading.value = true
 
-  let jsonData = data.value.filter(item => checkedRowKeysValue.value.includes(item.Id))
+  let jsonData: Array<object | string> = selectedResources()
 
   if (type === "url") {
-    jsonData = jsonData.map(item => item.Url)
+    jsonData = (jsonData as appType.ResourceView[]).map((item) => primaryURL(item))
   } else {
-    jsonData = jsonData.map(item => encodeURIComponent(JSON.stringify(item)))
+    jsonData = (jsonData as appType.ResourceView[]).map((item) => encodeURIComponent(JSON.stringify(exportableResource(item))))
   }
 
-  appApi.batchExport({content: jsonData.join("\n")}).then((res: appType.Res) => {
+  appApi.exportResources({content: jsonData.join("\n")}).then((res: appType.Res) => {
     loading.value = false
     if (res.code === 0) {
       window?.$message?.error(res.message)
@@ -810,67 +1059,34 @@ const batchExport = (type?: string) => {
     }
     window?.$message?.success(t("index.import_success"))
     window?.$message?.info(t("index.save_path") + "：" + res.data?.file_name, {
-      duration: 5000
+      duration: 5000,
     })
   })
 }
 
-const uint8ArrayToBase64 = (bytes: any) => {
-  return window.btoa(Array.from(bytes, (byte: any) => String.fromCharCode(byte)).join(''))
-}
-
-const download = (row: appType.MediaInfo, index: number) => {
+const download = (row: appType.ResourceView, _index: number) => {
+  if (!canDownload(row)) {
+    window?.$message?.error(t("index.download_no_tip"))
+    return
+  }
   if (!store.globalConfig.SaveDirectory) {
     window?.$message?.error(t("index.save_path_empty"))
     return
   }
 
-  if (data.value.some(item => item.Id === row.Id && item.Status === "running")) {
+  if (isActiveDownload(row)) {
     return
   }
+  void downloadStore.create(row.id).catch((error) => window.$message?.error(String(error.message ?? error)))
+}
 
-  if (downloadQueue.value.some(item => item.Id === row.Id || item.Url === row.Url)) {
+const open = async () => {
+  const certificate = await certificateStore.refresh()
+  if (certificate.code !== 1 || !certificate.data.desktop.installed) {
+    certificateStore.showGuide("capture")
     return
   }
-
-  if (activeDownloads >= maxConcurrentDownloads.value) {
-    row.Status = "pending"
-    downloadQueue.value.push(row)
-    window?.$message?.info(t("index.download_queued", {count: downloadQueue.value.length}))
-    return
-  }
-
-  startDownload(row, index)
-}
-
-const startDownload = (row: appType.MediaInfo, index: number) => {
-  activeDownloads++
-
-  const decodeStr = row.DecodeKey
-      ? uint8ArrayToBase64(getDecryptionArray(row.DecodeKey))
-      : ""
-
-  appApi.download({...row, decodeStr}).then((res: appType.Res) => {
-    if (res.code === 0) {
-      window?.$message?.error(res.message)
-    }
-  })
-}
-
-const checkQueue = () => {
-  if (downloadQueue.value.length > 0 && activeDownloads < maxConcurrentDownloads.value) {
-    const nextItem = downloadQueue.value.shift()
-    if (nextItem) {
-      const index = data.value.findIndex(item => item.Id === nextItem.Id)
-      if (index !== -1) {
-        startDownload(nextItem, index)
-      }
-    }
-  }
-}
-
-const open = () => {
-  isOpenProxy = true
+  proxyAction.value = "enable"
   store.openProxy().then((res: appType.Res) => {
     if (res.code === 1) {
       return
@@ -885,80 +1101,47 @@ const open = () => {
 }
 
 const close = () => {
-  store.unsetProxy()
+  proxyAction.value = "disable"
+  store.unsetProxy().then((res: appType.Res) => {
+    if (res.code === 0 && ["darwin", "linux"].includes(store.envInfo.platform)) showPassword.value = true
+  })
 }
 
 const clear = async () => {
-  const newData = [] as any[]
-  const signs: string[] = []
-  if (checkedRowKeysValue.value.length > 0) {
-    data.value.forEach((item, index) => {
-      if (checkedRowKeysValue.value.includes(item.Id) && item.Status !== "pending" && item.Status !== "running") {
-        signs.push(item.UrlSign)
-      } else {
-        newData.push(item)
-      }
-    })
-    checkedRowKeysValue.value = []
-  } else {
-    data.value.forEach((item, index) => {
-      if (item.Status === "pending" || item.Status === "running") {
-        newData.push(item)
-      } else {
-        signs.push(item.UrlSign)
-      }
-    })
-  }
-  await appApi.delete({sign: signs})
-  data.value = newData
-  cacheData()
-}
-
-const decodeWxFile = (row: appType.MediaInfo, index: number) => {
-  if (!row.DecodeKey) {
-    window?.$message?.error(t("index.video_decode_no"))
-    return
-  }
-  appApi.openFileDialog().then((res: appType.Res) => {
-    if (res.code === 0) {
-      window?.$message?.error(res.message)
+  if (checkedRowKeysValue.value.length === 0) {
+    const response = await appApi.clearResources()
+    if (response.code !== 1) {
+      window?.$message?.error(response.message)
       return
     }
-    if (res.data.file) {
-      loadingText.value = t("index.video_decode_loading")
-      loading.value = true
-      appApi.wxFileDecode({
-        ...row,
-        filename: res.data.file,
-        decodeStr: uint8ArrayToBase64(getDecryptionArray(row.DecodeKey))
-      }).then((res: appType.Res) => {
-        loading.value = false
-        if (res.code === 0) {
-          window?.$message?.error(res.message)
-          return
-        }
-        data.value[index].SavePath = res.data.save_path
-        data.value[index].Status = "done"
-        cacheData()
-        window?.$message?.success(t("index.video_decode_success"))
-      })
-    }
-  })
+    replaceResourceRows([])
+    expandedRowKeys.value = []
+    resourceTotal.value = 0
+    updateResourceRecordCount(response.data?.recordCount ?? 0, true)
+    nextResourceOffset.value = 0
+    return
+  }
+  const deletedIds = selectedResources(canDeleteResource).map((item) => item.id)
+  if (deletedIds.length === 0) return
+  const response = await appApi.deleteResources({ids: deletedIds})
+  if (response.code !== 1) {
+    window?.$message?.error(response.message)
+    return
+  }
+  removeResources(deletedIds)
+  updateResourceRecordCount(response.data?.recordCount, true)
 }
 
 const handleImport = (content: string) => {
   if (!content) {
-    window?.$message?.error(t("view.import_empty"))
+    window?.$message?.error(t("index.import_empty"))
     return
   }
   let newItems = [] as any[]
   content.split("\n").forEach((line, index) => {
     try {
       let res = JSON.parse(decodeURIComponent(line))
-      if (res && res?.Id) {
-        res.Id = res.Id + Math.floor(Math.random() * 100000)
-        res.SavePath = ""
-        res.Status = "ready"
+      if (res && res?.id) {
         newItems.push(res)
       }
     } catch (e) {
@@ -966,70 +1149,25 @@ const handleImport = (content: string) => {
     }
   })
   if (newItems.length > 0) {
-    data.value = [...newItems, ...data.value]
-    cacheData()
+    appApi.importResources({items: newItems}).then((res: appType.Res) => {
+      if (res.code === 0) {
+        window?.$message?.error(res.message)
+        return
+      }
+      appApi.listResources({offset: 0, limit: resourcePageSize}).then((page: appType.Res) => {
+        replaceResourceRows(page.data?.items ?? [])
+        loadPageDownloads(data.value)
+        resourceTotal.value = Number(page.data?.total ?? data.value.length)
+        updateResourceRecordCount(page.data?.recordCount)
+        nextResourceOffset.value = Number(page.data?.nextOffset ?? 0)
+      })
+    })
   }
   showImport.value = false
 }
 
-const handlePassword = async (password: string, isCache: boolean) => {
-  const res = await appApi.setSystemPassword({password, isCache})
-  if (res.code === 0) {
-    window.$message?.error(res.message)
-    return
-  }
-
-  if (isOpenProxy) {
-    showPassword.value = false
-    store.openProxy()
-    return
-  }
-
-  handleInstall().then((is: boolean) => {
-    if (is) {
-      showPassword.value = false
-    }
-  })
-}
-
-const handleInstall = async () => {
-  isOpenProxy = false
-  const res = await appApi.install()
-  if (res.code === 1) {
-    store.globalConfig.AutoProxy && store.openProxy()
-    return true
-  }
-
-  window.$message?.error(res.message, {duration: 5000})
-
-  if (store.envInfo.platform === "windows" && res.message.includes("Access is denied")) {
-    window.$message?.error(t("index.win_install_tip"))
-  } else if (["darwin", "linux"].includes(store.envInfo.platform)) {
-    showPassword.value = true
-  }
-  return false
-}
-
-const checkLoading = () => {
-  setTimeout(() => {
-    if (loading.value && !isInstall && !showPassword.value) {
-      dialog.warning({
-        title: t("index.start_err_tip"),
-        content: t("index.start_err_content"),
-        positiveText: t("index.start_err_positiveText"),
-        negativeText: t("index.start_err_negativeText"),
-        draggable: false,
-        closeOnEsc: false,
-        closable: false,
-        maskClosable: false,
-        onPositiveClick: () => {
-          bind.ResetApp()
-        },
-        onNegativeClick: () => {
-          Quit()
-        }
-      } as DialogOptions)
-    }
-  }, 6000)
+const handlePassword = async (password: string) => {
+  const res = proxyAction.value === "enable" ? await store.openProxy(password) : await store.unsetProxy(password)
+  if (res.code === 1) showPassword.value = false
 }
 </script>

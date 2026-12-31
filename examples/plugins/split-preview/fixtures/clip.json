@@ -1,0 +1,11 @@
+{
+  "observation": {
+    "stage": "response",
+    "request": {"method": "GET", "url": "https://api.example.com/tracks/42", "host": "api.example.com", "path": "/tracks/42", "headers": {}},
+    "response": {"statusCode": 200, "headers": {"Content-Type": ["application/json"]}, "contentType": "application/json", "body": "{\"id\":\"42\"}"}
+  },
+  "expected": {
+    "resourceCount": 1,
+    "resourceUrls": ["https://cdn.example.com/42.mp4", "https://cdn.example.com/42.m4a"]
+  }
+}

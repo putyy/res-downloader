@@ -1,63 +1,50 @@
-<div align="center">
+# 文档工程
 
-<a href="https://github.com/putyy/res-downloader"><img src="images/logo.png" width="120"/></a>
-<h1>res-downloader</h1>
-<h4>📖 中文 | <a href="https://github.com/putyy/res-downloader/blob/master/README-EN.md">English</a></h4>
+res-downloader 文档使用 VitePress，依赖在本目录独立管理。Node.js 版本要求为 22 或更高。
 
-[![GitHub stars](https://img.shields.io/github/stars/putyy/res-downloader)](https://github.com/putyy/res-downloader/stargazers)
-[![GitHub forks](https://img.shields.io/github/forks/putyy/res-downloader)](https://github.com/putyy/res-downloader/fork)
-[![GitHub release](https://img.shields.io/github/release/putyy/res-downloader)](https://github.com/putyy/res-downloader/releases)
-![GitHub All Releases](https://img.shields.io/github/downloads/putyy/res-downloader/total)
-[![License](https://img.shields.io/github/license/putyy/res-downloader)](https://github.com/putyy/res-downloader/blob/master/LICENSE)
+```bash
+cd docs
+npm ci
+npm run dev
+```
 
-</div>
+默认预览地址为 `http://127.0.0.1:8088`。
 
----
+## 目录
 
-### 🎉 爱享素材下载器
+```text
+docs/
+├── .vitepress/
+│   ├── config.mts       # 构建、资源目录和共享站点配置
+│   ├── seo.mts          # 页面元信息和多语言关联
+│   ├── locales/         # 各语言的导航、搜索和界面文案
+│   └── theme/           # 主题入口和样式
+├── zh/
+│   ├── index.md         # 中文首页
+│   ├── guide/           # 中文使用指南
+│   └── development/     # 中文开发文档
+├── en/                  # 英文首页、使用指南和开发文档（与 zh/ 对应）
+├── public/              # 各语言共用的静态资源，原样发布
+│   ├── images/
+│   └── plugin-sdk/
+├── package.json
+├── package-lock.json
+└── tsconfig.json
+```
 
-> 一款基于 Go + [Wails](https://github.com/wailsapp/wails) 的跨平台资源下载工具，简洁易用，支持多种资源嗅探与下载。
+中文与英文源码分别位于 `zh/` 和 `en/`，目录和文件名一一对应。构建时通过 `rewrites` 将中文页面映射到根路径，英文页面保留 `/en/` 前缀。例如，`zh/index.md` 对应 `/`，`zh/guide/settings.md` 对应 `/guide/settings.html`，英文对应 `/en/` 和 `/en/guide/settings.html`。访问根路径会直接显示中文首页。
 
-## ✨ 功能特色
+语言配置分别位于 `.vitepress/locales/zh.mts` 和 `en.mts`，在 `config.mts` 中以 `root` 和 `en` 注册。新增或修改页面时同步维护两个语言版本。图片和 SDK 文件共用 `public/`，不按语言复制。
 
-- 🚀 **简单易用**：操作简单，界面清晰美观
-- 🖥️ **多平台支持**：Windows / macOS / Linux
-- 🌐 **多资源类型支持**：视频 / 音频 / 图片 / m3u8 / 直播流等
-- 📱 **平台兼容广泛**：支持微信视频号、小程序、抖音、快手、小红书、酷狗音乐、QQ音乐等
-- 🌍 **代理抓包**：支持设置代理获取受限网络下的资源
+完整规则见[多语言文档说明](zh/development/contributing.md#多语言文档)。
 
-## 📚 文档 & 版本
+## 静态检查
 
-- 📘 [在线文档](https://res.putyy.com/)
-- 💬 [加入交流群](https://www.putyy.com/app/admin/upload/img/20250418/6801d9554dc7.webp)
-- 🧩 [最新版](https://github.com/putyy/res-downloader/releases) ｜ [Mini版 使用默认浏览器展示UI](https://github.com/putyy/resd-mini) ｜ [Electron旧版 支持Win7](https://github.com/putyy/res-downloader/tree/old)
-  > *群满时可加微信 `AmorousWorld`，请备注“来源”*
+```bash
+npm run check
+npm run build
+```
 
-## 🧩 下载地址
+构建产物位于 `.vitepress/dist/`，不提交到仓库。构建后可运行 `npm run preview` 人工检查。
 
-- 🆕 [GitHub 下载](https://github.com/putyy/res-downloader/releases)
-- 🆕 [蓝奏云下载（密码：9vs5）](https://wwjv.lanzoum.com/b04wgtfyb)
-- ⚠️ *Win7 用户请下载 `2.3.0` 版本*
-
-
-## 🖼️ 预览
-
-![预览](images/show.webp)
-
----
-
-### 🧠 更多问题
-
-- [GitHub Issues](https://github.com/putyy/res-downloader/issues)
-- [爱享论坛讨论帖](https://s.gowas.cn/d/4089)
-
-## 💡 实现原理 & 初衷
-
-本工具通过代理方式实现网络抓包，并筛选可用资源。与 Fiddler、Charles、浏览器 DevTools 原理类似，但对资源进行了更友好的筛选、展示和处理，大幅度降低了使用门槛，更适合大众用户使用。
-
----
-
-## ⚠️ 免责声明
-
-> 本软件仅供学习与研究用途，禁止用于任何商业或违法用途。  
-如因此产生的任何法律责任，概与作者无关！
+提交要求和验证说明见[文档贡献指南](zh/development/contributing.md#检查文档修改)。
